@@ -4,6 +4,7 @@
  */
 
 import { resolveMunicipioIbgeFromText } from "./pilot-municipios.js";
+import { isValidTomadorDocument } from "./validation.js";
 
 export type ChannelLabeledFields = {
   tomador_name?: string;
@@ -34,7 +35,7 @@ export const CHANNEL_V11A_REQUIRED: readonly (keyof ChannelLabeledFields)[] = [
   "ibge_code",
 ] as const;
 
-/** Endereço do tomador — obrigatório na confirmação/emissão (CEP × IBGE — evita E0240). */
+/** Endereço do tomador — opcional na emissão; ainda parseável quando informado no canal. */
 export const CHANNEL_TOMADOR_ADDRESS_FIELDS = [
   "tomador_street",
   "tomador_number",
@@ -145,9 +146,67 @@ export function onlyDigits(value: string | undefined): string {
   return String(value ?? "").replace(/\D/g, "");
 }
 
+/** Código fiscal LC116 (ex.: 1.01, 01.07.01) — não confundir com valor monetário. */
+export function looksLikeFiscalServiceCode(value: string | undefined): boolean {
+  const raw = String(value ?? "").trim().replace(/\s/g, "");
+  if (!raw) return false;
+  return /^\d{1,2}(\.\d{2}){1,2}$/.test(raw) || /^\d\.\d{2}$/.test(raw);
+}
+
+export function extractFiscalServiceCode(text: string | undefined): string | undefined {
+  const normalized = String(text ?? "").trim();
+  if (!normalized) return undefined;
+  if (looksLikeFiscalServiceCode(normalized)) return normalized.replace(/\s/g, "");
+  const m = normalized.match(/\b(\d{1,2}\.\d{2}(?:\.\d{2})?|\d\.\d{2})\b/);
+  return m?.[1]?.replace(/\s/g, "");
+}
+
+export type ParsedServiceCodeText = {
+  service_code?: string;
+  service_hint?: string;
+  description?: string;
+};
+
+/** Extrai código LC116 mesmo quando acompanhado de descrição ("1.07 Suporte técnico…"). */
+export function parseServiceCodeFromText(text: string | undefined): ParsedServiceCodeText {
+  const normalized = String(text ?? "").trim();
+  if (!normalized) return {};
+
+  const code = extractFiscalServiceCode(normalized);
+  if (!code) return {};
+
+  const codePattern = code.replace(/\./g, "\\.");
+  const rest = normalized
+    .replace(new RegExp(`\\b${codePattern}\\b`), "")
+    .replace(/^\s*[:\-\u2013]?\s*(referente\s+ao\s+servi[cç]o\s*)?/i, "")
+    .trim();
+
+  const result: ParsedServiceCodeText = { service_code: code };
+  if (rest.length >= 3 && isValidFiscalDescription(rest)) {
+    result.service_hint = rest.slice(0, 255);
+    result.description = rest.slice(0, 2000);
+  }
+  return result;
+}
+
+/** Data dd/mm/aaaa ou dd/mm/aa em linha isolada. */
+export function looksLikeDate(value: string): boolean {
+  return /^\d{2}\/\d{2}\/(\d{4}|\d{2})$/.test(value.trim());
+}
+
+/** Valor monetário — exclusão mútua com data, CEP e código fiscal. */
+export function looksLikeMonetaryValue(value: string): boolean {
+  const trimmed = value.trim();
+  if (looksLikeDate(trimmed)) return false;
+  if (looksLikeFiscalServiceCode(trimmed)) return false;
+  const digits = onlyDigits(trimmed);
+  if (digits.length === 8 && !/[,.]/.test(trimmed)) return false;
+  return /^\d{1,3}([.,]\d{3})*([.,]\d{2})$/.test(trimmed) || /^\d+,\d{2}$/.test(trimmed);
+}
+
 export function parseAmountCentsFromLabel(value: string | undefined): number | undefined {
   const s = String(value ?? "").trim();
-  if (!s) return undefined;
+  if (!s || looksLikeFiscalServiceCode(s) || looksLikeDate(s)) return undefined;
 
   const embedded = s.match(/(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}|\d+\.\d{2})/i);
   const candidate = embedded?.[1] ?? s;
@@ -161,6 +220,15 @@ export function parseAmountCentsFromLabel(value: string | undefined): number | u
 
   const br = stripped.match(/^(\d{1,6})[,.](\d{2})$/i);
   if (br) return Number(br[1]) * 100 + Number(br[2]);
+
+  const digitsOnly = stripped.replace(/\D/g, "");
+  if (digitsOnly.length <= 4 && !/[,.]/.test(stripped)) {
+    return undefined;
+  }
+
+  if (digitsOnly.length === 8 && !/[,.]/.test(stripped)) {
+    return undefined;
+  }
 
   const normalized = stripped.replace(/\./g, "").replace(",", ".");
   const n = Number(normalized);
@@ -266,9 +334,47 @@ export function parseCompetenceIsoFromLabel(
 }
 
 export function normalizeServiceCode(code: string | undefined): string | undefined {
-  const raw = String(code ?? "").trim();
-  if (!raw) return undefined;
-  return raw.replace(/\s/g, "");
+  return extractFiscalServiceCode(String(code ?? "")) ?? undefined;
+}
+
+/** Candidatos para lookup fiscal/catálogo — ex.: 01.07.01 ↔ 1.07. */
+export function expandServiceCodeLookupCandidates(serviceCode: string): string[] {
+  const normalized = String(serviceCode ?? "").trim().replace(/\s/g, "");
+  if (!normalized) return [];
+
+  const stripLeadingZeros = (code: string) =>
+    code.replace(/^(\d{1,2})\.0+/, "$1.").replace(/^0+(\d)/, "$1");
+
+  const expandLc116 = (code: string): string[] => {
+    const parts = code.split(".");
+    const out: string[] = [];
+    if (parts.length === 2 && parts[0] && parts[1]) {
+      const major = parts[0].replace(/^0+/, "") || parts[0];
+      const minor = parts[1];
+      out.push(`${major.padStart(2, "0")}.${minor}.01`, `${major}.${minor}.01`);
+      out.push(`${major.padStart(2, "0")}.${minor}`, `${major}.${minor}`);
+    }
+    if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
+      const major = parts[0].replace(/^0+/, "") || parts[0];
+      out.push(`${major}.${parts[1]}.${parts[2]}`, `${major}.${parts[1]}`);
+      if (parts[2] === "01") {
+        out.push(`${major.padStart(2, "0")}.${parts[1]}.01`, `${major}.${parts[1]}.01`);
+      }
+    }
+    return out;
+  };
+
+  const base = stripLeadingZeros(normalized);
+  const candidates = [
+    normalized,
+    base,
+    ...expandLc116(normalized),
+    ...expandLc116(base),
+    normalized.replace(/\./g, ""),
+    base.replace(/\./g, ""),
+  ];
+
+  return [...new Set(candidates.filter(Boolean))];
 }
 
 export function normalizeIbge(code: string | undefined): string | undefined {
@@ -291,6 +397,7 @@ export function isValidFiscalDescription(value: string | undefined): boolean {
   if (/\bcidade\s+(do\s+)?tomador\b/i.test(d)) return false;
   if (/^e\s+a\s+cidade\b/i.test(d)) return false;
   if (/^(quero|preciso|vou)\s+(emitir|gerar)/i.test(d)) return false;
+  if (/^(confirmo|confirmar|confirma|confirmado|sim)\b/i.test(d)) return false;
   return true;
 }
 
@@ -344,8 +451,7 @@ export function getMissingV11aFields(fields: ChannelLabeledFields): (typeof CHAN
       continue;
     }
     if (key === "tomador_document") {
-      const doc = onlyDigits(v);
-      if (!(doc.length === 11 || doc.length === 14)) missing.push(key);
+      if (!isValidTomadorDocument(v)) missing.push(key);
       continue;
     }
     if (key === "description") {
@@ -401,9 +507,22 @@ export function buildV11aMissingReply(
   missing: Array<
     (typeof CHANNEL_V11A_REQUIRED)[number] | (typeof CHANNEL_TOMADOR_ADDRESS_FIELDS)[number]
   >,
+  options?: { labeled?: ChannelLabeledFields },
 ): string {
   const saudacao = (contactName || "Cliente").trim();
-  const lista = missing.map((f) => `* ${MISSING_LABELS[f] ?? f}.`).join("\n");
+  const lista = missing
+    .map((f) => {
+      if (
+        f === "tomador_document" &&
+        options?.labeled?.tomador_document &&
+        onlyDigits(options.labeled.tomador_document).length >= 11 &&
+        !isValidTomadorDocument(options.labeled.tomador_document)
+      ) {
+        return "* CPF ou CNPJ (número inválido — confira os dígitos).";
+      }
+      return `* ${MISSING_LABELS[f] ?? f}.`;
+    })
+    .join("\n");
   return (
     `${saudacao}: Ainda faltam os seguintes dados para emitir a nota:\n\n` +
     `${lista}\n\n` +
@@ -441,9 +560,9 @@ export function buildV11aConfirmationReply(fields: ChannelLabeledFields): string
 
   linhas.push(
     "",
-    "_Na emissão, nome e endereço do tomador vêm do cadastro master data vinculado ao documento._",
+    "Os dados acima serão enviados exatamente assim na NFS-e.",
     "",
-    "Se estiver tudo certo, responda CONFIRMAR.",
+    "Se estiver tudo certo, responda *CONFIRMAR* ou *CONFIRMADO*.",
   );
   return linhas.join("\n");
 }

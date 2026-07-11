@@ -1,8 +1,9 @@
 import { FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client.js";
-import { setToken } from "../lib/auth.js";
-
+import { Button } from "../components/atoms/Button/Button.js";
+import { Input } from "../components/atoms/Input/Input.js";
+import { useAuthStore } from "../stores/authStore.js";
 export function LoginPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("admin@piloto.local");
@@ -16,7 +17,7 @@ export function LoginPage() {
     setError(null);
     try {
       const res = await api.login(email, password);
-      setToken(res.access_token);
+      useAuthStore.getState().setToken(res.access_token);
       navigate("/");
     } catch {
       setError("Falha no login. Verifique email e senha.");
@@ -43,40 +44,40 @@ export function LoginPage() {
           <h2 className="login-card__title">Entrar</h2>
           <p className="login-card__subtitle">Email e senha do tenant piloto ou producao</p>
           <form onSubmit={onSubmit} className="stack">
-            <label htmlFor="login-email">
-              Email
-              <input
-                id="login-email"
-                type="email"
-                data-testid="login-email"
-                autoComplete="username"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </label>
-            <label htmlFor="login-password">
-              Senha
-              <input
-                id="login-password"
-                type="password"
-                data-testid="login-password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </label>
+            <Input
+              id="login-email"
+              label="Email"
+              type="email"
+              data-testid="login-email"
+              autoComplete="username"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+            <Input
+              id="login-password"
+              label="Senha"
+              type="password"
+              data-testid="login-password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
             {error ? (
               <div className="banner-err" role="alert">
                 {error}
               </div>
             ) : null}
-            <button type="submit" className="btn-login-cta" data-testid="login-submit" disabled={loading}>
-              {loading ? "Entrando…" : "Entrar"}
-            </button>
-          </form>
-          <div className="login-footer">Autenticacao JWT · RLS · auditoria de emissao</div>
+            <Button
+              type="submit"
+              className="btn-login-cta w-full"
+              data-testid="login-submit"
+              loading={loading}
+            >
+              Entrar
+            </Button>
+          </form>          <div className="login-footer">Autenticacao JWT · RLS · auditoria de emissao</div>
         </div>
       </div>
     </main>

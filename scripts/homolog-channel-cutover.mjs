@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 /**
  * Homolog cutover canal WhatsApp V13 — simula n8n (sem Evolution).
- * Valida: sessão → draft → confirm → emissão → notification pending → ack
+ * Valida: sessão → draft → (opcional) confirm → emissão → notification pending → ack
+ *
+ * Modo padrão (fábrica / gate): *sem emissão* — só sessão + draft ready_to_confirm.
+ * Emissão completa: CHANNEL_CUTOVER_EMIT=true
  *
  * Uso: npm run homolog:channel:cutover
  */
@@ -24,6 +27,7 @@ const channelToken = process.env.EXEQ_CHANNEL_TOKEN ?? "sandbox-channel-token-pi
 const IBGE = ATIBAIA_IBGE;
 const phone = process.env.CHANNEL_E2E_PHONE ?? process.env.CHANNEL_TEST_PHONE ?? "+5511973857162";
 const skipAck = process.env.CHANNEL_CUTOVER_SKIP_ACK === "true";
+const emitNf = process.env.CHANNEL_CUTOVER_EMIT === "true";
 
 function channelHeaders(extra = {}) {
   return {
@@ -36,6 +40,29 @@ function channelHeaders(extra = {}) {
 
 async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+async function findChannelNotificationForIssue(adminH, issueId) {
+  const pending = await (
+    await fetchWithRetry(`${base}/v1/channel/notifications/pending?limit=20`, {
+      headers: channelHeaders({ "content-type": undefined }),
+    })
+  ).json();
+  const pendingMatch = pending.items?.find((n) => n.nf_issue_id === issueId);
+  if (pendingMatch?.id) {
+    return { notif: pendingMatch, delivery: "pending" };
+  }
+
+  const ops = await (
+    await fetchWithRetry(`${base}/v1/ops/channel/notifications?limit=30`, { headers: adminH })
+  ).json();
+  const sentMatch = ops.items?.find(
+    (n) => n.nf_issue_id === issueId && n.status === "sent",
+  );
+  if (sentMatch?.id) {
+    return { notif: sentMatch, delivery: "sent" };
+  }
+  return { notif: null, delivery: null, pendingCount: pending.items?.length ?? 0 };
 }
 
 async function main() {
@@ -106,7 +133,12 @@ async function main() {
 
   const idem = `cutover-v13-${Date.now()}`;
 
-  console.log(`Telefone sessão: ${phone}${skipAck ? " (skip ack — n8n envia)" : ""}\n`);
+  console.log(`Telefone sessão: ${phone}${skipAck ? " (skip ack — n8n envia)" : ""}`);
+  if (!emitNf) {
+    console.log("Modo: dry-run (sem emissão NFS-e — PO/QA emite manualmente)\n");
+  } else {
+    console.log("Modo: emissão completa (CHANNEL_CUTOVER_EMIT=true)\n");
+  }
 
   console.log("1/5 — POST /v1/channel/sessions");
   const create = await fetchWithRetry(`${base}/v1/channel/sessions`, {
@@ -140,9 +172,19 @@ async function main() {
   const patchBody = await patch.json();
   if (patch.status !== 200 || patchBody.status !== "ready_to_confirm") {
     console.error("FALHA patch draft:", patch.status, patchBody);
+    if (patchBody.missing_fields?.length) {
+      console.error("  missing_fields:", patchBody.missing_fields.join(", "));
+    }
     process.exit(1);
   }
   console.log(`   status=${patchBody.status} missing=${patchBody.missing_fields?.length ?? 0}`);
+
+  if (!emitNf) {
+    console.log("\nOK — Cutover canal (dry-run) validado — sessão pronta para confirmar");
+    console.log(`  session: ${sessionId}`);
+    console.log("  Emissão NFS-e: manual pelo PO/QA no WhatsApp ou CHANNEL_CUTOVER_EMIT=true\n");
+    return;
+  }
 
   console.log("3/5 — POST confirm (emissão síncrona API / Focus mock)");
   const confirm = await fetchWithRetry(`${base}/v1/channel/sessions/${sessionId}/confirm`, {
@@ -186,27 +228,40 @@ async function main() {
 
   console.log("5/5 — Poll notification + ack (simula n8n outbound)");
   await sleep(2000);
-  const pending = await (
-    await fetchWithRetry(`${base}/v1/channel/notifications/pending?limit=10`, {
-      headers: channelHeaders({ "content-type": undefined }),
-    })
-  ).json();
-  const notif = pending.items?.find((n) => n.nf_issue_id === issueId);
+  const { notif, delivery, pendingCount } = await findChannelNotificationForIssue(adminH, issueId);
   if (!notif?.id) {
-    console.error("FALHA — sem notification pending para issue", issueId);
-    if (pending.items?.length) {
-      console.error(`  (${pending.items.length} outra(s) pending na fila — rode homolog:channel:purge-pending)`);
+    console.error("FALHA — sem notification para issue", issueId);
+    if (pendingCount) {
+      console.error(`  (${pendingCount} outra(s) pending na fila — rode homolog:channel:purge-pending)`);
     }
     process.exit(1);
   }
-  console.log(`   notification id=${notif.id} event=${notif.event_type} phone=${notif.phone_e164}`);
+  console.log(
+    `   notification id=${notif.id} event=${notif.event_type} phone=${notif.phone_e164} delivery=${delivery}`,
+  );
 
   if (skipAck) {
-    console.log("\nOK — Cutover canal V13 (Core API) validado — notification PENDING para n8n");
+    const pendingHint =
+      delivery === "pending"
+        ? "notification PENDING para n8n"
+        : "notification já entregue (fase 2 API → Evolution)";
+    console.log(`\nOK — Cutover canal V13 (Core API) validado — ${pendingHint}`);
     console.log(`  session: ${sessionId}`);
     console.log(`  issue:   ${issueId}`);
-    console.log(`  notif:   ${notif.id} (aguardando n8n poll)`);
-    console.log("\nPróximo: aguarde poll n8n (~1 min) ou execute branch Poll Notifications\n");
+    console.log(`  notif:   ${notif.id} (${delivery})`);
+    if (delivery === "pending") {
+      console.log("\nPróximo: aguarde poll n8n (~1 min) ou execute branch Poll Notifications\n");
+    }
+    return;
+  }
+
+  if (delivery === "sent") {
+    console.log("\nOK — Cutover canal V13 (Core API) validado");
+    console.log(`  session: ${sessionId}`);
+    console.log(`  issue:   ${issueId}`);
+    console.log(`  notif:   ${notif.id} (entregue pela API — ack n8n dispensado)`);
+    console.log("\nPróximo: npm run channel:import-workflow (V14) e desativar V9–V12");
+    console.log("Runbook: docs/RUNBOOK_CUTOVER_WHATSAPP_V13.md\n");
     return;
   }
 

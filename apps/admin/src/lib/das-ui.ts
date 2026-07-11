@@ -1,8 +1,9 @@
 import type {
   GuiaFiscalResponse,
-  GuiaFiscalStatus,
-  TipoGuia,
 } from "@exeq/shared";
+
+type GuiaFiscalStatus = GuiaFiscalResponse["status"];
+type TipoGuia = GuiaFiscalResponse["tipo_guia"];
 import { getUserRoles } from "./auth.js";
 
 export const GUIA_STATUS_LABELS: Record<GuiaFiscalStatus, string> = {
@@ -105,6 +106,14 @@ export function truncateId(id: string): string {
 export function canEmitDasGuia(): boolean {
   const roles = getUserRoles();
   return roles.includes("tenant_admin") || roles.includes("operator");
+}
+
+export function canRegisterGuiaPagamento(status: string): boolean {
+  return canEmitDasGuia() && (status === "DISPONIVEL" || status === "VENCIDO");
+}
+
+export function canDownloadDasGuiaPdf(guia: Pick<GuiaFiscalResponse, "pdf_storage_key">): boolean {
+  return Boolean(guia.pdf_storage_key?.trim());
 }
 
 export function defaultCompetenciaMonth(): string {

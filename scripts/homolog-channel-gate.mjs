@@ -11,8 +11,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const steps = [
   ["homolog:channel:webhook-smoke", "P1 inbound webhook"],
-  ["homolog:channel:outbound-smoke:seed", "P3 outbound Evolution"],
-  ["homolog:channel:cutover", "Cutover canal V13 + ack"],
+  ["homolog:channel:outbound-smoke:seed", "P3 outbound Evolution (seed sem NF)"],
+  ["homolog:channel:cutover", "Cutover canal dry-run (sem emissão)"],
 ];
 
 console.log("=== Gate Trilha A — Canal WhatsApp ===\n");

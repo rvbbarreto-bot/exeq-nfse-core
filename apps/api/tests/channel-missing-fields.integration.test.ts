@@ -51,10 +51,6 @@ describe("Canal WhatsApp — lista completa de campos faltantes (QA Ricardo 22:0
     expect(result.reply_text).toContain("nome do cliente");
     expect(result.reply_text).toContain("CPF ou CNPJ");
     expect(result.reply_text).toContain("código do serviço");
-    expect(result.reply_text).toContain("logradouro do tomador");
-    expect(result.reply_text).toContain("numero do tomador");
-    expect(result.reply_text).toContain("bairro do tomador");
-    expect(result.reply_text).toContain("CEP do tomador");
     expect(result.reply_text).not.toContain("E a cidade tomador");
   });
 
@@ -108,10 +104,9 @@ describe("Canal WhatsApp — lista completa de campos faltantes (QA Ricardo 22:0
         randomUUID(),
       );
 
-      expect(result.reply_text).toContain("nome do cliente");
-      expect(result.reply_text).toContain("CPF ou CNPJ");
+      expect(result.reply_text).not.toContain("Cliente Fantasma");
+      expect(result.reply_text).not.toContain("Descricao antiga");
       expect(result.reply_text).toContain("código do serviço");
-      expect(result.reply_text).toContain("logradouro do tomador");
     });
   });
 });

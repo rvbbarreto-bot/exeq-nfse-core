@@ -31,8 +31,16 @@ const PILOT_CUSTOMER_DOCUMENT = "52998224725";
 const PILOT_CUSTOMER_NAME = "Tomador Homologacao";
 const PILOT_PROVIDER_CNPJ = "11222333000181";
 const PILOT_PROVIDER_NAME = "Prestador Piloto LTDA";
+const PILOT_PROVIDER_ADDRESS = {
+  ibge_code: "3504107",
+  city: "Atibaia",
+  uf: "SP",
+} as const;
 const PILOT_SERVICE_CODE = "1.01";
 const PILOT_SERVICE_DESCRIPTION = "Analise e desenvolvimento de sistemas";
+const PILOT_MAINTENANCE_SERVICE_CODE = "1.07";
+const PILOT_MAINTENANCE_SERVICE_DESCRIPTION =
+  "Manutenção e reparação de equipamentos de informática";
 
 async function insertCatalogRules(
   db: Sql,
@@ -121,7 +129,15 @@ export async function ensurePilotProvider(db: Sql, tenantSlug = "piloto-sp"): Pr
     WHERE tenant_id = ${tenantId}::uuid AND document = ${PILOT_PROVIDER_CNPJ}
     LIMIT 1
   `;
-  if (existing) return;
+  if (existing) {
+    await db`
+      UPDATE exeq_core.providers
+      SET address = ${JSON.stringify(PILOT_PROVIDER_ADDRESS)}::jsonb
+      WHERE id = ${existing.id}
+        AND (address IS NULL OR address = '{}'::jsonb OR address->>'ibge_code' IS NULL)
+    `;
+    return;
+  }
 
   await db`
     INSERT INTO exeq_core.providers (
@@ -132,7 +148,7 @@ export async function ensurePilotProvider(db: Sql, tenantSlug = "piloto-sp"): Pr
       ${PILOT_PROVIDER_NAME},
       '12345',
       'simples_nacional'::exeq_core.tax_regime,
-      '{}'::jsonb
+      ${JSON.stringify(PILOT_PROVIDER_ADDRESS)}::jsonb
     )
   `;
   console.log(`Ensured pilot provider ${PILOT_PROVIDER_NAME} on tenant ${tenantSlug}`);
@@ -164,6 +180,44 @@ export async function ensurePilotService(db: Sql, tenantSlug = "piloto-sp"): Pro
     )
   `;
   console.log(`Ensured pilot service ${PILOT_SERVICE_CODE} on tenant ${tenantSlug}`);
+}
+
+/** Serviço manutenção informática — usado nos testes PO/canal WhatsApp (idempotente). */
+export async function ensurePilotMaintenanceService(db: Sql, tenantSlug = "piloto-sp"): Promise<void> {
+  const [tenant] = await db<{ id: string }[]>`
+    SELECT id FROM exeq_core.tenants WHERE slug = ${tenantSlug} LIMIT 1
+  `;
+  if (!tenant) return;
+
+  const tenantId = tenant.id;
+
+  await db`
+    UPDATE exeq_core.service_catalog_items
+    SET service_code = ${PILOT_MAINTENANCE_SERVICE_CODE},
+        lc116_item = ${PILOT_MAINTENANCE_SERVICE_CODE},
+        description = ${PILOT_MAINTENANCE_SERVICE_DESCRIPTION}
+    WHERE tenant_id = ${tenantId}::uuid
+      AND service_code IN ('01.07.01', '1.07')
+  `;
+
+  const [existing] = await db<{ id: string }[]>`
+    SELECT id FROM exeq_core.service_catalog_items
+    WHERE tenant_id = ${tenantId}::uuid AND service_code = ${PILOT_MAINTENANCE_SERVICE_CODE}
+    LIMIT 1
+  `;
+  if (existing) return;
+
+  await db`
+    INSERT INTO exeq_core.service_catalog_items (
+      tenant_id, service_code, description, lc116_item
+    ) VALUES (
+      ${tenantId},
+      ${PILOT_MAINTENANCE_SERVICE_CODE},
+      ${PILOT_MAINTENANCE_SERVICE_DESCRIPTION},
+      ${PILOT_MAINTENANCE_SERVICE_CODE}
+    )
+  `;
+  console.log(`Ensured pilot service ${PILOT_MAINTENANCE_SERVICE_CODE} on tenant ${tenantSlug}`);
 }
 
 /** US-FIS-01: regras RASCUNHO Barueri no catálogo publicado do piloto (idempotente). */
@@ -300,6 +354,7 @@ export async function runSeed(): Promise<void> {
     await ensurePilotCustomer(db);
     await ensurePilotProvider(db);
     await ensurePilotService(db);
+    await ensurePilotMaintenanceService(db);
     await ensureBarueriCatalogRules(db);
     await ensureSantoAndreCatalogRules(db);
     console.log("Seed skipped: tenant piloto-sp already exists");
@@ -355,7 +410,7 @@ export async function runSeed(): Promise<void> {
         ${PILOT_PROVIDER_NAME},
         '12345',
         'simples_nacional'::exeq_core.tax_regime,
-        '{}'::jsonb
+        ${JSON.stringify(PILOT_PROVIDER_ADDRESS)}::jsonb
       )
     `;
 

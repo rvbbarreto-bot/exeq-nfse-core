@@ -95,6 +95,19 @@ describe("Fiscal P0 — matriz H1", () => {
       ),
     ).rejects.toMatchObject({ name: "TaxRuleNotFoundError" });
   });
+
+  it("resolve 01.07.01 via alias LC116 para regra 1.07 publicada", async () => {
+    const resolved = await withTenant(tenantId, (db) =>
+      resolveTaxParams(db, tenantId, {
+        ibge_code: "3504107",
+        service_code: "01.07.01",
+        tax_regime: "simples_nacional",
+        competence_date: "2026-06-01",
+      }),
+    );
+    expect(resolved.service_code).toBe("1.07");
+    expect(resolved.resolved.iss_rate).toBeGreaterThan(0);
+  });
 });
 
 async function loadFixtures(): Promise<FiscalP0Fixture[]> {

@@ -146,9 +146,22 @@ function scheduleAsyncFlush(
     timerKey,
     setTimeout(() => {
       pendingTimers.delete(timerKey);
-      void flushHandler?.({ tenantId, phoneE164, executionTs }).catch((err) => {
-        console.error("[channel-debounce] flush failed:", err);
-      });
+      void (async () => {
+        try {
+          const { flushChannelDebounceBatch } = await import(
+            "./channel-debounce-flush.handler.js"
+          );
+          const { getRedisConnection } = await import("../../workers/queues.js");
+          await flushChannelDebounceBatch(
+            getRedisConnection(),
+            tenantId,
+            phoneE164,
+            executionTs,
+          );
+        } catch (err) {
+          console.error("[channel-debounce] flush failed:", err);
+        }
+      })();
     }, debounceSeconds * 1000),
   );
 }

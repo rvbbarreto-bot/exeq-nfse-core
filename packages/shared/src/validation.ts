@@ -59,3 +59,11 @@ export function assertValidDocument(document: string): "cpf" | "cnpj" {
   if (!valid) throw new Error("INVALID_DOCUMENT");
   return type;
 }
+
+/** Valida CPF/CNPJ do tomador (dígitos verificadores). */
+export function isValidTomadorDocument(value: string | undefined): boolean {
+  const doc = stripDocument(String(value ?? ""));
+  if (doc.length === 11) return isValidCpf(doc);
+  if (doc.length === 14) return isValidCnpj(doc);
+  return false;
+}

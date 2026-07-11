@@ -3,9 +3,11 @@ import type {
   INfseProvider,
   NfseCancelResult,
   NfseConsultResult,
+  NfsePreviewResult,
   NfseProviderCredentials,
   NfseSubmitResult,
 } from "../nfse-provider.types.js";
+import { previewNfsePayload } from "../nfse-provider.validation.js";
 import { mapExeqNfseV1ToBethaRps } from "./betha-nfse.adapter.js";
 
 /** Mock Betha para testes locais/CI quando BETHA_MOCK=true. */
@@ -62,5 +64,12 @@ export class MockBethaNfseProvider implements INfseProvider {
     if (!this.submits.has(externalRef)) throw new Error(`BETHA_REF_NOT_FOUND:${externalRef}`);
     this.cancelled.add(externalRef);
     return { status: "cancelled", raw: { status: "cancelado" } };
+  }
+
+  async preview(
+    payload: ExeqNfseV1,
+    _credentials: NfseProviderCredentials,
+  ): Promise<NfsePreviewResult> {
+    return previewNfsePayload(payload, this.kind);
   }
 }

@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { canAccessNfArtifacts } from "@exeq/shared";
+import type { NfIssueStatus } from "@exeq/shared";
 import { api } from "../api/client.js";
 import { AppShell } from "../components/AppShell.js";
 import {
@@ -28,6 +30,8 @@ export function IssueDetailPage() {
   const [justificativa, setJustificativa] = useState("");
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [exportingEvents, setExportingEvents] = useState(false);
+  const [artifactMsg, setArtifactMsg] = useState<string | null>(null);
+  const [downloadingKind, setDownloadingKind] = useState<"pdf" | "xml" | null>(null);
   const [chargeDueDate, setChargeDueDate] = useState(defaultChargeDueDate());
   const [chargeDescription, setChargeDescription] = useState("");
 
@@ -53,6 +57,19 @@ export function IssueDetailPage() {
       qc.invalidateQueries({ queryKey: ["issue-stats"] });
     },
     onError: () => setActionMsg("Nao foi possivel cancelar a NFS-e."),
+  });
+
+  const syncArtifactsMutation = useMutation({
+    mutationFn: () => api.syncIssueArtifacts(token, id!),
+    onSuccess: (res) => {
+      setArtifactMsg(
+        res.stored.length
+          ? `Arquivos sincronizados: ${res.stored.join(", ")}`
+          : "Nenhum arquivo novo (ja sincronizados).",
+      );
+      qc.invalidateQueries({ queryKey: ["issue", id] });
+    },
+    onError: () => setArtifactMsg("Falha ao sincronizar PDF/XML."),
   });
 
   const reprocessMutation = useMutation({
@@ -105,6 +122,23 @@ export function IssueDetailPage() {
       setExportingEvents(false);
     }
   }
+
+  async function downloadArtifact(kind: "pdf" | "xml") {
+    if (!id) return;
+    setDownloadingKind(kind);
+    try {
+      await api.downloadIssueArtifact(token, id, kind, `nfse-${id.slice(0, 8)}.${kind}`);
+    } catch {
+      setArtifactMsg(`Falha ao baixar ${kind.toUpperCase()}.`);
+    } finally {
+      setDownloadingKind(null);
+    }
+  }
+
+  const canArtifacts =
+    issue &&
+    canAccessNfArtifacts(issue.status as NfIssueStatus, issue.focus_ref);
+  const storedArtifacts = issue?.artifacts ?? [];
 
   return (
     <AppShell>
@@ -195,6 +229,52 @@ export function IssueDetailPage() {
                 {actionMsg && <p className="ok">{actionMsg}</p>}
               </article>
             </section>
+
+            {canArtifacts && (
+              <section className="card" data-testid="issue-artifacts">
+                <h2>Documentos (PDF / XML)</h2>
+                <p className="muted">
+                  Sincronize com a Focus e baixe os artefatos autorizados desta emissao.
+                </p>
+                <div className="row" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    disabled={syncArtifactsMutation.isPending}
+                    onClick={() => syncArtifactsMutation.mutate()}
+                    data-testid="issue-artifacts-sync"
+                  >
+                    {syncArtifactsMutation.isPending ? "Sincronizando..." : "Sincronizar da Focus"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={downloadingKind === "pdf"}
+                    onClick={() => void downloadArtifact("pdf")}
+                    data-testid="issue-artifacts-pdf"
+                  >
+                    {downloadingKind === "pdf" ? "Baixando..." : "Baixar PDF"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={downloadingKind === "xml"}
+                    onClick={() => void downloadArtifact("xml")}
+                    data-testid="issue-artifacts-xml"
+                  >
+                    {downloadingKind === "xml" ? "Baixando..." : "Baixar XML"}
+                  </button>
+                </div>
+                {storedArtifacts.length > 0 && (
+                  <ul className="muted" style={{ marginTop: "0.75rem" }}>
+                    {storedArtifacts.map((a) => (
+                      <li key={a.id}>
+                        {a.kind.toUpperCase()} · SHA256 {a.checksum_sha256.slice(0, 12)}… ·{" "}
+                        {new Date(a.created_at).toLocaleString("pt-BR")}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {artifactMsg && <p className="ok">{artifactMsg}</p>}
+              </section>
+            )}
 
             <section className="card" data-testid="issue-linked-charges">
               <h2>Cobranças vinculadas</h2>

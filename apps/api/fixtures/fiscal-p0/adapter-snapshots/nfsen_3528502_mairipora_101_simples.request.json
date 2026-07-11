@@ -15,15 +15,9 @@
   "valor_iss": 30,
   "tributacao_iss": 1,
   "tipo_retencao_iss": 1,
-  "cep_tomador": "01001000",
-  "logradouro_tomador": "Rua Homologacao",
-  "numero_tomador": "100",
-  "bairro_tomador": "Centro",
   "percentual_total_tributos_federais": "0.00",
   "percentual_total_tributos_estaduais": "0.00",
   "percentual_total_tributos_municipais": "2.00",
   "situacao_tributaria_pis_cofins": "00",
-  "cpf_tomador": "52998224725",
-  "codigo_municipio_tomador": 3528502
+  "cpf_tomador": "52998224725"
 }
-

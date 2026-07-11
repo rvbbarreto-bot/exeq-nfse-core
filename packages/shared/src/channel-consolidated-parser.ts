@@ -6,6 +6,7 @@ import {
   parseServicePrefixText,
   parseChannelMessageText,
 } from "./channel-message-parser.js";
+import { normalizeChannelInboundText, isChannelConfirmMessage, isNewEmissionRequestMessage } from "./channel-conversation.js";
 
 export type ConsolidatedChannelParseResult = {
   /** Patch acumulado de todas as linhas com dados fiscais. */
@@ -16,6 +17,8 @@ export type ConsolidatedChannelParseResult = {
   hasCancel: boolean;
   hasHelp: boolean;
   hasRepeatLast: boolean;
+  /** Cliente pediu emissão nova — rascunho anterior deve ser descartado. */
+  hasNewEmissionRequest: boolean;
   /** Linhas puramente sociais (saudação / intenção sem dados). */
   socialOnly: boolean;
   /** Último intent não-inform útil (ex.: emission_intent). */
@@ -51,7 +54,25 @@ export function parseConsolidatedChannelMessages(
   text: string,
   ctx?: { currentDraft?: ChannelDraft; repeatOfferPending?: boolean },
 ): ConsolidatedChannelParseResult {
-  const lines = text
+  const normalizedText = normalizeChannelInboundText(text);
+  const flatText = normalizedText.replace(/\n+/g, " ").trim();
+
+  if (isChannelConfirmMessage(flatText)) {
+    return {
+      mergedPatch: {},
+      intents: ["confirm"],
+      hasConfirm: true,
+      hasCancel: false,
+      hasHelp: false,
+      hasRepeatLast: false,
+      hasNewEmissionRequest: isNewEmissionRequestMessage(flatText),
+      socialOnly: false,
+      trailingSocialIntent: null,
+      lineCount: flatText.split(/\n/).filter(Boolean).length || 1,
+    };
+  }
+
+  const lines = normalizedText
     .split(/\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
@@ -64,6 +85,7 @@ export function parseConsolidatedChannelMessages(
       hasCancel: false,
       hasHelp: false,
       hasRepeatLast: false,
+      hasNewEmissionRequest: false,
       socialOnly: true,
       trailingSocialIntent: "unknown",
       lineCount: 0,
@@ -71,8 +93,13 @@ export function parseConsolidatedChannelMessages(
   }
 
   if (lines.length === 1) {
-    const parsed = parseChannelMessageText(lines[0]!, ctx);
-    return fromSingleParsed(parsed, 1);
+    const line = lines[0]!;
+    const parsed = parseChannelMessageText(line, ctx);
+    const result = fromSingleParsed(parsed, 1);
+    if (isNewEmissionRequestMessage(line)) {
+      result.hasNewEmissionRequest = true;
+    }
+    return result;
   }
 
   let rollingDraft = ctx?.currentDraft ?? {};
@@ -82,10 +109,12 @@ export function parseConsolidatedChannelMessages(
   let hasCancel = false;
   let hasHelp = false;
   let hasRepeatLast = false;
+  let hasNewEmissionRequest = isNewEmissionRequestMessage(flatText);
   let dataLines = 0;
   let trailingSocialIntent: ChannelMessageIntent | null = null;
 
   for (const line of lines) {
+    if (isNewEmissionRequestMessage(line)) hasNewEmissionRequest = true;
     const parsed = parseChannelMessageText(line, {
       currentDraft: mergeDraft(rollingDraft, mergedPatch),
       repeatOfferPending: ctx?.repeatOfferPending,
@@ -131,6 +160,7 @@ export function parseConsolidatedChannelMessages(
     hasCancel,
     hasHelp,
     hasRepeatLast,
+    hasNewEmissionRequest,
     socialOnly,
     trailingSocialIntent,
     lineCount: lines.length,
@@ -149,6 +179,7 @@ function fromSingleParsed(
     hasCancel: parsed.intent === "cancel",
     hasHelp: parsed.intent === "help",
     hasRepeatLast: parsed.intent === "repeat_last",
+    hasNewEmissionRequest: false,
     socialOnly: SOCIAL_INTENTS.has(parsed.intent) || parsed.intent === "emission_intent",
     trailingSocialIntent:
       parsed.intent === "greeting" ||

@@ -21,6 +21,8 @@ export default defineConfig(({ mode }) => {
     },
   };
 
+  const adminPort = Number(env.ADMIN_PORT || "5173");
+
   return {
     root: adminDir,
     plugins: [react()],
@@ -35,18 +37,31 @@ export default defineConfig(({ mode }) => {
         "react-router",
         "react-router-dom",
         "@tanstack/react-query",
+        "axios",
+        "zustand",
+        "sonner",
+        "clsx",
+        "tailwind-merge",
+        "class-variance-authority",
+        "@radix-ui/react-slot",
+        "@radix-ui/react-tooltip",
+        "@radix-ui/react-select",
+        "lucide-react",
+        "react-hook-form",
+        "@hookform/resolvers",
+        "idb",
       ],
     },
     server: {
-      port: 5173,
+      port: adminPort,
       host: "127.0.0.1",
-      strictPort: true,
+      strictPort: false,
       proxy,
     },
     preview: {
-      port: 5173,
+      port: adminPort,
       host: "127.0.0.1",
-      strictPort: true,
+      strictPort: false,
       proxy,
     },
   };

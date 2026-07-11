@@ -1,0 +1,43 @@
+@import "./tokens.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-[var(--exeq-surface)] text-text-primary antialiased;
+  }
+}
+
+@layer components {
+  .exeq-input {
+    @apply w-full rounded-exeq border border-border bg-surface px-3 py-2 text-sm text-text-primary shadow-sm transition-colors;
+    @apply focus-visible:outline-none focus-visible:shadow-focus;
+    @apply disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .exeq-label {
+    @apply mb-1 block text-sm font-medium text-text-secondary;
+  }
+
+  .exeq-card {
+    @apply rounded-exeq border border-border bg-surface p-4 shadow-sm;
+  }
+
+  .exeq-wizard-step {
+    @apply flex items-center gap-2 text-sm text-text-secondary;
+  }
+
+  .exeq-wizard-step--active {
+    @apply font-semibold text-primary;
+  }
+
+  .exeq-wizard-step--done {
+    @apply text-success;
+  }
+}

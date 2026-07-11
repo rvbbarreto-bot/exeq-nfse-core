@@ -1,12 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api } from "../api/client.js";
+import type { RegisterGuiaPagamentoInput } from "@exeq/shared";
+import { api, ApiError } from "../api/client.js";
 import { AppShell } from "../components/AppShell.js";
 import { PortalPage } from "../components/PortalPage.js";
 import { PortalPageHeader } from "../components/PortalPageHeader.js";
 import { getToken } from "../lib/auth.js";
 import {
+  canDownloadDasGuiaPdf,
+  canRegisterGuiaPagamento,
   formatCompetencia,
   formatComplianceStatus,
   formatCurrencyBrl,
@@ -16,15 +19,55 @@ import {
   guiaStatusClass,
 } from "../lib/das-ui.js";
 
+const MEIO_OPTIONS = [
+  { value: "pix", label: "PIX" },
+  { value: "boleto", label: "Boleto" },
+  { value: "manual", label: "Manual" },
+  { value: "conciliacao", label: "Conciliacao" },
+] as const;
+
 export function DasGuiaDetailPage() {
   const { id } = useParams<{ id: string }>();
   const token = getToken()!;
+  const qc = useQueryClient();
   const [copyMsg, setCopyMsg] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [payValor, setPayValor] = useState("");
+  const [payData, setPayData] = useState(new Date().toISOString().slice(0, 10));
+  const [payMeio, setPayMeio] = useState<RegisterGuiaPagamentoInput["meio"]>("pix");
+  const [downloading, setDownloading] = useState(false);
 
   const guiaQuery = useQuery({
     queryKey: ["das-guia", id],
     queryFn: () => api.getDasGuia(token, id!),
     enabled: Boolean(id),
+  });
+
+  const pagamentosQuery = useQuery({
+    queryKey: ["das-guia-pagamentos", id],
+    queryFn: () => api.listGuiaPagamentos(token, id!),
+    enabled: Boolean(id),
+  });
+
+  const payMutation = useMutation({
+    mutationFn: (body: RegisterGuiaPagamentoInput) => api.registerGuiaPagamento(token, id!, body),
+    onSuccess: () => {
+      setPayError(null);
+      void qc.invalidateQueries({ queryKey: ["das-guia", id] });
+      void qc.invalidateQueries({ queryKey: ["das-guia-pagamentos", id] });
+      void qc.invalidateQueries({ queryKey: ["das-guias"] });
+    },
+    onError: (err: unknown) => {
+      const message =
+        err instanceof ApiError &&
+        err.body &&
+        typeof err.body === "object" &&
+        err.body !== null &&
+        "message" in err.body
+          ? String((err.body as { message: string }).message)
+          : "Nao foi possivel registrar o pagamento.";
+      setPayError(message);
+    },
   });
 
   const guia = guiaQuery.data?.guia;
@@ -38,6 +81,33 @@ export function DasGuiaDetailPage() {
     } catch {
       setCopyMsg(`Nao foi possivel copiar ${label.toLowerCase()}.`);
     }
+  }
+
+  async function downloadPdf() {
+    if (!guia || !id) return;
+    setDownloading(true);
+    try {
+      await api.downloadDasGuiaPdf(token, id, `guia-${guia.tipo_guia.toLowerCase()}-${guia.competencia}.pdf`);
+    } catch {
+      setCopyMsg("PDF indisponivel.");
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  function submitPagamento(e: React.FormEvent) {
+    e.preventDefault();
+    setPayError(null);
+    const valor = Number(payValor.replace(",", "."));
+    if (!valor || valor <= 0) {
+      setPayError("Informe o valor pago.");
+      return;
+    }
+    payMutation.mutate({
+      valor_pago: valor,
+      data_pagamento: payData,
+      meio: payMeio,
+    });
   }
 
   return (
@@ -58,6 +128,14 @@ export function DasGuiaDetailPage() {
                 <span className={`pill ${guiaStatusClass(guia.status)}`}>{formatGuiaStatus(guia.status)}</span>
               }
             />
+
+            {canDownloadDasGuiaPdf(guia) ? (
+              <p>
+                <button type="button" data-testid="das-download-pdf" disabled={downloading} onClick={() => void downloadPdf()}>
+                  {downloading ? "Baixando…" : "Baixar PDF"}
+                </button>
+              </p>
+            ) : null}
 
             <div className="dash-mid">
               <article className="dash-panel">
@@ -131,31 +209,57 @@ export function DasGuiaDetailPage() {
               </dl>
             </section>
 
-            <section className="dash-panel">
-              <h2 className="dash-panel__title">Metadados</h2>
-              <dl className="detail-list">
-                <div>
-                  <dt>ID</dt>
-                  <dd className="mono">{guia.id}</dd>
-                </div>
-                <div>
-                  <dt>Prestador</dt>
-                  <dd className="mono">{guia.provider_id}</dd>
-                </div>
-                <div>
-                  <dt>PDF storage</dt>
-                  <dd className="mono">{guia.pdf_storage_key ?? "—"}</dd>
-                </div>
-                <div>
-                  <dt>Criada em</dt>
-                  <dd>{new Date(guia.created_at).toLocaleString("pt-BR")}</dd>
-                </div>
-                <div>
-                  <dt>Atualizada em</dt>
-                  <dd>{new Date(guia.updated_at).toLocaleString("pt-BR")}</dd>
-                </div>
-              </dl>
-            </section>
+            {canRegisterGuiaPagamento(guia.status) ? (
+              <section className="dash-panel" data-testid="das-register-payment">
+                <h2 className="dash-panel__title">Registrar pagamento</h2>
+                <form onSubmit={submitPagamento} className="grid filter-grid">
+                  <label>
+                    Valor pago
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={payValor}
+                      onChange={(e) => setPayValor(e.target.value)}
+                      placeholder={String(guia.valor_total)}
+                      required
+                    />
+                  </label>
+                  <label>
+                    Data pagamento
+                    <input type="date" value={payData} onChange={(e) => setPayData(e.target.value)} required />
+                  </label>
+                  <label>
+                    Meio
+                    <select value={payMeio} onChange={(e) => setPayMeio(e.target.value as RegisterGuiaPagamentoInput["meio"])}>
+                      {MEIO_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="filter-actions">
+                    <button type="submit" disabled={payMutation.isPending}>
+                      {payMutation.isPending ? "Salvando…" : "Confirmar pagamento"}
+                    </button>
+                  </div>
+                </form>
+                {payError ? <p className="error">{payError}</p> : null}
+              </section>
+            ) : null}
+
+            {(pagamentosQuery.data?.pagamentos.length ?? 0) > 0 ? (
+              <section className="dash-panel">
+                <h2 className="dash-panel__title">Historico de pagamentos</h2>
+                <ul>
+                  {pagamentosQuery.data!.pagamentos.map((p) => (
+                    <li key={p.id}>
+                      {formatDateBr(p.data_pagamento)} — {formatCurrencyBrl(p.valor_pago)} ({p.meio})
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
           </>
         ) : null}
       </PortalPage>

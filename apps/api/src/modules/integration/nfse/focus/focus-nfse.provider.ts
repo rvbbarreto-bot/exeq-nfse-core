@@ -5,9 +5,11 @@ import type {
   INfseProvider,
   NfseCancelResult,
   NfseConsultResult,
+  NfsePreviewResult,
   NfseProviderCredentials,
   NfseSubmitResult,
 } from "../nfse-provider.types.js";
+import { previewNfsePayload } from "../nfse-provider.validation.js";
 import { mapProviderStatusToExternal } from "../nfse-status.mapper.js";
 
 function assertFocusCredentials(
@@ -71,5 +73,12 @@ export class FocusNfseProvider implements INfseProvider {
       status: mapProviderStatusToExternal(this.kind, response.status),
       raw: response.raw,
     };
+  }
+
+  async preview(
+    payload: ExeqNfseV1,
+    _credentials: NfseProviderCredentials,
+  ): Promise<NfsePreviewResult> {
+    return previewNfsePayload(payload, this.kind);
   }
 }

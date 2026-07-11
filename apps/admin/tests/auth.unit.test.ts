@@ -4,6 +4,8 @@ import { clearToken, getToken, isAuthenticated, setToken } from "../src/lib/auth
 describe("auth storage", () => {
   afterEach(() => {
     clearToken();
+    sessionStorage.clear();
+    localStorage.clear();
   });
 
   it("persiste e le token", () => {

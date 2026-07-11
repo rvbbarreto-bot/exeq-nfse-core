@@ -34,9 +34,9 @@ let envContent = readFileSync(envPath, "utf8");
 envContent = setEnvKey(envContent, "FOCUS_BASE_URL", "https://homologacao.focusnfe.com.br");
 envContent = setEnvKey(envContent, "FOCUS_MOCK", "false");
 envContent = setEnvKey(envContent, "FOCUS_HOMOLOG_MOCK", "false");
-envContent = setEnvKey(envContent, "NF_SYNC_PROCESSING", "false");
+envContent = setEnvKey(envContent, "NF_SYNC_PROCESSING", "true");
 writeFileSync(envPath, envContent);
-console.log("OK — .env atualizado (Focus homolog real, worker assincrono)");
+console.log("OK — .env atualizado (Focus homolog real, emissão síncrona na API para canal)");
 
 console.log("\n--- Docker ---");
 run("docker", ["compose", "up", "-d"]);

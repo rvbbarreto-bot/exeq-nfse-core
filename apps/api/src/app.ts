@@ -12,6 +12,10 @@ import { catalogRoutes } from "./modules/fiscal/catalog.routes.js";
 import { dasRoutes } from "./modules/das/das.routes.js";
 import { municipalRulesRoutes } from "./modules/fiscal/municipal-rules/municipal-rules.routes.js";
 import { fiscalOpsRoutes } from "./modules/fiscal/fiscal-ops.routes.js";
+import { featureFlagsRoutes } from "./modules/fiscal/feature-flags.routes.js";
+import { fiscalPreviewRoutes } from "./modules/fiscal/fiscal-preview.routes.js";
+import { fiscal2030Routes } from "./modules/fiscal/fiscal-2030.routes.js";
+import { catalogReviewRoutes } from "./modules/fiscal/catalog-review.routes.js";
 import { masterDataRoutes } from "./modules/master-data/master-data.routes.js";
 import { nfIssueRoutes } from "./modules/issuance/nf-issue.routes.js";
 import { chargeRoutes } from "./modules/billing/charge.routes.js";
@@ -22,6 +26,7 @@ import { opsRoutes } from "./modules/ops/ops.routes.js";
 import { getDb } from "./db/client.js";
 import { createMunicipalRulesService } from "./modules/fiscal/municipal-rules/municipal-rules.service.js";
 import { ATIBAIA_IBGE } from "@exeq/shared";
+import { probeReceitaGatewayHealth } from "./modules/das/receita-gateway.service.js";
 
 export async function buildApp() {
   const app = Fastify({
@@ -72,6 +77,13 @@ export async function buildApp() {
         deprecated_for_atibaia: true,
         atibaia_enabled: env.BETHA_ATIBAIA_ENABLED,
       },
+      receita_das: env.FISCAL_DAS_ENABLED
+        ? {
+            enabled: true,
+            channel_enabled: env.FISCAL_DAS_CHANNEL_ENABLED,
+            ...(await probeReceitaGatewayHealth()),
+          }
+        : { enabled: false },
     };
   });
 
@@ -81,6 +93,10 @@ export async function buildApp() {
   await app.register(catalogRoutes);
   await app.register(municipalRulesRoutes);
   await app.register(fiscalOpsRoutes);
+  await app.register(featureFlagsRoutes);
+  await app.register(fiscalPreviewRoutes);
+  await app.register(fiscal2030Routes);
+  await app.register(catalogReviewRoutes);
   await app.register(nfIssueRoutes);
   await app.register(chargeRoutes);
   await app.register(webhookRoutes);

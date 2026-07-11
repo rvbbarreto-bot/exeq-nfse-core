@@ -9,6 +9,8 @@ import type {
 export type { FocusClient } from "./focus-nfsen.adapter.js";
 import { env } from "../../../config/env.js";
 import { mapFocusHttpError } from "./focus-error-mapper.js";
+import { isValidNfArtifactContent } from "../../issuance/nf-artifact-content.js";
+import type { NfArtifactKind } from "../../issuance/nf-artifact.service.js";
 
 export class HttpFocusClient implements FocusClient {
   private authHeader(token: string): string {
@@ -55,6 +57,8 @@ export class HttpFocusClient implements FocusClient {
       status?: string;
       numero?: string;
       codigo_verificacao?: string;
+      url_danfse?: string;
+      caminho_xml_nota_fiscal?: string;
       erros?: { codigo?: string; mensagem?: string }[];
     };
     return {
@@ -64,6 +68,90 @@ export class HttpFocusClient implements FocusClient {
       erros: body.erros,
       raw,
     };
+  }
+
+  private async fetchArtifactUrl(url: string, token: string, kind: NfArtifactKind): Promise<Buffer> {
+    const headers: Record<string, string> = {};
+    if (this.isFocusApiUrl(url)) {
+      headers.Authorization = this.authHeader(token);
+    }
+    const res = await fetch(url, { headers });
+    if (!res.ok) {
+      const raw = await res.json().catch(() => ({}));
+      const op = mapFocusHttpError(res.status, raw);
+      throw new Error(`${op.code}:${op.detail}`);
+    }
+    const content = Buffer.from(await res.arrayBuffer());
+    if (!isValidNfArtifactContent(kind, content)) {
+      throw new Error(`FOCUS_ARTIFACT_INVALID:${kind}`);
+    }
+    return content;
+  }
+
+  private isFocusApiUrl(url: string): boolean {
+    try {
+      const base = new URL(env.FOCUS_BASE_URL);
+      const target = new URL(url);
+      return target.origin === base.origin;
+    } catch {
+      return false;
+    }
+  }
+
+  private buildArtifactCandidateUrls(
+    ref: string,
+    kind: NfArtifactKind,
+    consultRaw?: unknown,
+  ): string[] {
+    const ext = kind === "pdf" ? "pdf" : "xml";
+    const direct = `${env.FOCUS_BASE_URL}/v2/nfsen/${encodeURIComponent(ref)}.${ext}`;
+    const candidates: string[] = [];
+
+    if (consultRaw && typeof consultRaw === "object") {
+      const raw = consultRaw as Record<string, unknown>;
+      if (kind === "pdf") {
+        const urlDanfse = raw.url_danfse;
+        if (typeof urlDanfse === "string" && urlDanfse.trim()) {
+          candidates.push(urlDanfse.trim());
+        }
+      } else {
+        const xmlPath = raw.caminho_xml_nota_fiscal;
+        if (typeof xmlPath === "string" && xmlPath.trim()) {
+          const trimmed = xmlPath.trim();
+          candidates.push(trimmed.startsWith("http") ? trimmed : `${env.FOCUS_BASE_URL}${trimmed}`);
+        }
+      }
+    }
+
+    candidates.push(direct);
+    return [...new Set(candidates)];
+  }
+
+  async downloadNfsenArtifact(
+    token: string,
+    ref: string,
+    kind: "pdf" | "xml",
+  ): Promise<Buffer> {
+    let consultRaw: unknown;
+    try {
+      const consult = await this.consultNfsen(token, ref);
+      consultRaw = consult.raw;
+    } catch {
+      consultRaw = undefined;
+    }
+
+    const candidates = this.buildArtifactCandidateUrls(ref, kind, consultRaw);
+    let lastErr: Error | undefined;
+
+    for (const url of candidates) {
+      try {
+        return await this.fetchArtifactUrl(url, token, kind);
+      } catch (err) {
+        lastErr = err instanceof Error ? err : new Error(String(err));
+      }
+    }
+
+    throw lastErr ?? new Error(`FOCUS_ARTIFACT_UNAVAILABLE:${kind}`);
   }
 
   async cancelNfsen(token: string, ref: string, justificativa: string): Promise<FocusCancelResponse> {
@@ -130,6 +218,14 @@ export class MockFocusClient implements FocusClient {
   async cancelNfsen(_token: string, ref: string, _justificativa: string): Promise<FocusCancelResponse> {
     if (!this.submits.has(ref)) throw new Error(`FOCUS_REF_NOT_FOUND:${ref}`);
     return { status: "cancelado", raw: { status: "cancelado" } };
+  }
+
+  async downloadNfsenArtifact(_token: string, ref: string, kind: "pdf" | "xml"): Promise<Buffer> {
+    if (!this.submits.has(ref)) throw new Error(`FOCUS_REF_NOT_FOUND:${ref}`);
+    if (kind === "pdf") {
+      return Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n", "utf8");
+    }
+    return Buffer.from('<?xml version="1.0" encoding="UTF-8"?><NFSe/>', "utf8");
   }
 }
 

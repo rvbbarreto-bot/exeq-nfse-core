@@ -46,6 +46,7 @@ async function main() {
     ["BETHA_ATIBAIA_ENABLED", health.betha?.atibaia_enabled === true],
     ["BETHA_MOCK=false (SOAP real)", health.betha?.mock === false],
     ["HOMOLOG_TEST_AMOUNT_CENTS=100", homologTestAmountCents === 100],
+    ["Teto PO emissão ≤ R$ 4,00", homologTestAmountCents <= 400],
   ];
   for (const [label, ok] of checks) {
     console.log(`   ${ok ? "OK" : "FALTA"} — ${label}`);

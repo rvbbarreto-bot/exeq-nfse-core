@@ -11,9 +11,24 @@ import {
   parseAmountCentsFromLabel,
   parseAmountCentsFromFreeformText,
   parseCompetenceIsoFromLabel,
+  looksLikeFiscalServiceCode,
+  extractFiscalServiceCode,
+  parseServiceCodeFromText,
+  looksLikeMonetaryValue,
   type ChannelLabeledFields,
 } from "./channel-labeled-parser.js";
+import {
+  looksLikeCityName,
+  looksLikeDistrictName,
+  looksLikeBrazilianZipCode,
+  looksLikePersonName,
+  looksLikePhoneNumber,
+  isValidAddressNumber,
+  parseStreetAndNumber,
+} from "./channel-address-heuristics.js";
 import { resolveMunicipioIbgeFromText } from "./pilot-municipios.js";
+
+export { looksLikeFiscalServiceCode } from "./channel-labeled-parser.js";
 
 export type ChannelMessageIntent =
   | "confirm"
@@ -30,12 +45,38 @@ export type ParsedChannelMessage = {
   patch: Partial<ChannelDraft>;
 };
 
-const CONFIRM_RE =
-  /^(confirmar|confirmo|ok|sim|pode emitir|pode gerar|autorizar|segue|pode prosseguir)[\s.!]*$/i;
-
 const CANCEL_RE = /^(cancelar|cancela|desistir|nao|não)[\s.!]*$/i;
 
 const HELP_RE = /^(ajuda|help|\?|como emitir)$/i;
+
+const CONFIRM_EXACT_RE =
+  /^(confirmar|confirmo|confirmado|confirmada|confirma|ok|sim|pode emitir|pode gerar|autorizar|segue|pode prosseguir)[\s.!]*$/i;
+
+const CONFIRM_PHRASE_RES: RegExp[] = [
+  /^(sim[,!.]?\s*)?(confirmo|confirmar|confirma|confirmado|confirmada)\b/i,
+  /\b(confirmo|confirma|confirmar)\s+(a\s+)?(emiss[aã]o|nota|nfs)/i,
+  /\b(autorizo|autorizada?)\b.*\b(emiss[aã]o|nota|nfs)/i,
+  /^pode\s+(confirmar|emitir|gerar|prosseguir)/i,
+  /^tudo\s+certo\b/i,
+  /^est[aá]\s+ok\b/i,
+  /^manda\s+(ver|bal[aã]o)\b/i,
+];
+
+/** Confirmação de emissão — imperativo, particípio e frases naturais no WhatsApp. */
+export function isChannelConfirmMessage(text: string): boolean {
+  const normalized = text.trim().replace(/\s+/g, " ");
+  if (!normalized) return false;
+  if (CONFIRM_EXACT_RE.test(normalized)) return true;
+  return CONFIRM_PHRASE_RES.some((re) => re.test(normalized));
+}
+
+/** Cancelamento — frases curtas e naturais. */
+export function isChannelCancelMessage(text: string): boolean {
+  const normalized = text.trim().replace(/\s+/g, " ");
+  if (!normalized) return false;
+  if (CANCEL_RE.test(normalized)) return true;
+  return /^(nao|não|cancelar|cancela)\b.*\b(emiss[aã]o|nota|nfs)/i.test(normalized);
+}
 
 /** Cliente pergunta quais dados enviar — não é confirmação nem dado fiscal. */
 const DATA_REQUEST_RE =
@@ -60,13 +101,36 @@ const GREETING_RE =
 const EMISSION_INTENT_RE =
   /\b(quer(?:o|ia)?|preciso|quero|vou|pode|podemos|emitir|gerar|fazer|mandar|enviar|solicitar)\b.*\b(nota|nfse|nfs-?e|nf)\b/i;
 
+/** Cliente pede emissão do zero — descarta rascunho anterior da sessão. */
+const NEW_EMISSION_RE =
+  /\b(?:nova|outra)\s+(?:nota|nfs[\s-]?e?)\b|\bemitir\s+(?:uma\s+)?nova\b/i;
+
+export function isNewEmissionRequestMessage(text: string): boolean {
+  return NEW_EMISSION_RE.test(normalizeText(text));
+}
+
 const REPEAT_LAST_RE =
   /^(sim[,!.]?\s*)?(mesmos?\s*dados|repetir|igual\s+a\s+ultima|igual\s+anterior|ultima\s+nota|mesma\s+nota|pode\s+ser|isso|confirmo)/i;
 
-const SERVICE_CODE_RE = /\b(\d{1,2}\.\d{2}(?:\.\d{2})?|\d\.\d{2})\b/;
-
 function normalizeText(text: string): string {
   return text.trim().replace(/\s+/g, " ");
+}
+
+/** Corrige typos frequentes no WhatsApp antes do parser conversacional. */
+export function normalizeChannelInboundText(text: string): string {
+  return text
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) =>
+      line
+        .trim()
+        .replace(/\bquro\b/gi, "quero")
+        .replace(/\bqero\b/gi, "quero")
+        .replace(/\bemetir\b/gi, "emitir")
+        .replace(/\bnfs\b/gi, "nfs-e")
+        .replace(/\bnotinha\b/gi, "nota"),
+    )
+    .join("\n");
 }
 
 function draftToLabeled(draft: ChannelDraft): ChannelLabeledFields {
@@ -91,11 +155,8 @@ function draftToLabeled(draft: ChannelDraft): ChannelLabeledFields {
   };
 }
 
-/** Código fiscal LC116 (ex.: 1.01, 01.07.01) — distingue de texto livre. */
-export function looksLikeFiscalServiceCode(value: string | undefined): boolean {
-  const raw = String(value ?? "").trim().replace(/\s/g, "");
-  if (!raw) return false;
-  return /^\d{1,2}(\.\d{2}){1,2}$/.test(raw) || /^\d\.\d{2}$/.test(raw);
+function extractServiceCode(text: string): string | undefined {
+  return extractFiscalServiceCode(text);
 }
 
 function extractTomadorDocument(text: string): string | undefined {
@@ -105,7 +166,10 @@ function extractTomadorDocument(text: string): string | undefined {
   if (labeled?.[1]) return onlyDigits(labeled[1]);
 
   const docOnly = text.match(/\b(\d{11}|\d{14})\b/);
-  if (docOnly?.[1]) return docOnly[1];
+  if (docOnly?.[1]) {
+    if (looksLikePhoneNumber(docOnly[1])) return undefined;
+    return docOnly[1];
+  }
 
   const formatted = text.match(/\b[\d./-]{14,22}\b/);
   if (formatted?.[0]) {
@@ -114,11 +178,6 @@ function extractTomadorDocument(text: string): string | undefined {
   }
 
   return undefined;
-}
-
-function extractServiceCode(text: string): string | undefined {
-  const m = text.match(SERVICE_CODE_RE);
-  return m?.[1]?.replace(/\s/g, "");
 }
 
 /** "serviço desenvolvimento de software" / "o serviço é …" → hint/descrição. */
@@ -147,13 +206,19 @@ export function parseServicePrefixText(text: string): Partial<ChannelDraft> | nu
   return null;
 }
 
-function extractDescriptionFreeform(text: string): string | undefined {
+export function extractDescriptionFreeform(text: string): string | undefined {
   if (isVagueEmissionPhrase(text)) return undefined;
   if (isDataRequestMessage(text)) return undefined;
+  if (isChannelConfirmMessage(text) || isChannelCancelMessage(text)) return undefined;
   if (isTomadorCityPhrase(text)) return undefined;
 
   const normalized = normalizeText(text);
   if (parseCompetenceIsoFromLabel(normalized)) return undefined;
+  if (looksLikePersonName(normalized)) return undefined;
+  if (looksLikeBrazilianZipCode(normalized)) return undefined;
+  if (parseStreetAndNumber(normalized).street) return undefined;
+  if (looksLikeDistrictName(normalized)) return undefined;
+  if (looksLikeCityName(normalized)) return undefined;
 
   const servicePrefix = parseServicePrefixText(text);
   if (servicePrefix?.description) return servicePrefix.description;
@@ -171,6 +236,16 @@ function extractDescriptionFreeform(text: string): string | undefined {
     }
   }
   return undefined;
+}
+
+function descriptionNeedsCorrection(draft: ChannelDraft): boolean {
+  const desc = draft.description?.trim();
+  if (!desc) return false;
+  if (looksLikePersonName(desc)) return true;
+  if (parseStreetAndNumber(desc).street) return true;
+  if (looksLikeDistrictName(desc)) return true;
+  if (looksLikeCityName(desc)) return true;
+  return false;
 }
 
 function draftToTomadorAddressLabeled(draft: ChannelDraft): ChannelLabeledFields {
@@ -199,31 +274,44 @@ function patchTomadorAddressFromContext(
       addr.ibge_code = ibge;
       delete addr.city_name;
       touched = true;
-    } else if (normalized.length >= 3 && !parseAmountCentsFromFreeformText(normalized)) {
+    } else if (looksLikeCityName(normalized)) {
       applyTomadorCityToAddress(addr, normalized);
       touched = true;
     }
   }
 
   if (addressMissing.includes("tomador_zip")) {
-    const zip = onlyDigits(normalized);
-    if (zip.length === 8) {
-      addr.zip_code = zip;
+    if (looksLikeBrazilianZipCode(normalized)) {
+      addr.zip_code = onlyDigits(normalized);
       touched = true;
     }
   }
 
-  if (addressMissing.includes("tomador_number") && /^\d+[a-z0-9-]*$/i.test(normalized)) {
+  if (
+    (addressMissing.includes("tomador_street") || addressMissing.includes("tomador_number")) &&
+    !looksLikePhoneNumber(normalized)
+  ) {
+    const parsed = parseStreetAndNumber(normalized);
+    if (parsed.street && addressMissing.includes("tomador_street") && !addr.street?.trim()) {
+      addr.street = parsed.street;
+      touched = true;
+    }
+    if (parsed.number && addressMissing.includes("tomador_number") && !addr.number?.trim()) {
+      addr.number = parsed.number;
+      touched = true;
+    }
+  }
+
+  if (
+    addressMissing.includes("tomador_number") &&
+    isValidAddressNumber(normalized) &&
+    !looksLikePhoneNumber(normalized)
+  ) {
     addr.number = normalized.slice(0, 32);
     touched = true;
   }
 
-  if (addressMissing.includes("tomador_street") && addressMissing.length === 1) {
-    addr.street = normalized.slice(0, 255);
-    touched = true;
-  }
-
-  if (addressMissing.includes("tomador_district") && addressMissing.length === 1) {
+  if (addressMissing.includes("tomador_district") && looksLikeDistrictName(normalized)) {
     addr.district = normalized.slice(0, 120);
     touched = true;
   }
@@ -239,12 +327,22 @@ export function patchFromContextualMessage(
   const normalized = normalizeText(text);
   if (!normalized) return {};
 
+  const patch: Partial<ChannelDraft> = {};
+
+  const addressMissing = getMissingTomadorAddressFields(draftToTomadorAddressLabeled(draft));
+  if (addressMissing.length > 0) {
+    Object.assign(patch, patchTomadorAddressFromContext(normalized, draft));
+  }
+
   const missing = getMissingV11aFields(draftToLabeled(draft));
   if (missing.length === 0) {
-    const addressPatch = patchTomadorAddressFromContext(normalized, draft);
-    if (Object.keys(addressPatch).length > 0) return addressPatch;
-
+    if (Object.keys(patch).length > 0) return patch;
     if (!draft.service_id) {
+      const code = extractServiceCode(normalized);
+      if (code) {
+        patch.service_code = code;
+        return patch;
+      }
       const servicePrefix = parseServicePrefixText(normalized);
       if (servicePrefix && Object.keys(servicePrefix).length > 0) {
         return servicePrefix;
@@ -252,8 +350,6 @@ export function patchFromContextualMessage(
     }
     return {};
   }
-
-  const patch: Partial<ChannelDraft> = {};
 
   if (missing.includes("amount_label")) {
     const cents = parseAmountCentsFromFreeformText(normalized);
@@ -274,20 +370,42 @@ export function patchFromContextualMessage(
     if (isTomadorCityPhrase(normalized)) {
       const city = extractTomadorCityFromPhrase(normalized);
       if (city) {
-        const addr = { ...(draft.tomador_address ?? {}) };
+        const addr = {
+          ...(draft.tomador_address ?? {}),
+          ...(patch.tomador_address ?? {}),
+        };
         applyTomadorCityToAddress(addr, city);
         patch.tomador_address = addr;
       }
     } else {
+      const addressMissing = getMissingTomadorAddressFields(draftToTomadorAddressLabeled(draft));
       const ibge = resolveMunicipioIbgeFromText(normalized);
-      if (ibge) patch.ibge_code = ibge;
+      if (
+        ibge &&
+        addressMissing.includes("tomador_city_ibge") &&
+        looksLikeCityName(normalized) &&
+        !looksLikeMonetaryValue(normalized) &&
+        !missing.includes("ibge_code")
+      ) {
+        const addr = {
+          ...(draft.tomador_address ?? {}),
+          ...(patch.tomador_address ?? {}),
+        };
+        applyTomadorCityToAddress(addr, normalized);
+        patch.tomador_address = addr;
+      } else if (ibge) {
+        patch.ibge_code = ibge;
+      }
     }
   }
 
   if (missing.includes("service_code")) {
-    const code = extractServiceCode(normalized);
-    if (code) patch.service_code = code;
-    else {
+    const parsed = parseServiceCodeFromText(normalized);
+    if (parsed.service_code) {
+      patch.service_code = parsed.service_code;
+      if (parsed.service_hint) patch.service_hint = parsed.service_hint;
+      if (parsed.description) patch.description = parsed.description;
+    } else {
       const servicePrefix = parseServicePrefixText(normalized);
       if (servicePrefix?.service_hint) {
         patch.service_hint = servicePrefix.service_hint;
@@ -296,7 +414,7 @@ export function patchFromContextualMessage(
     }
   }
 
-  if (missing.includes("description")) {
+  if (missing.includes("description") || descriptionNeedsCorrection(draft)) {
     const desc = extractDescriptionFreeform(normalized);
     if (desc) patch.description = desc;
     else {
@@ -306,8 +424,9 @@ export function patchFromContextualMessage(
     }
   }
 
-  if (missing.includes("tomador_name") && missing.length === 1) {
+  if (missing.includes("tomador_name")) {
     if (
+      looksLikePersonName(normalized) &&
       !parseServicePrefixText(normalized) &&
       !GREETING_RE.test(normalized) &&
       !EMISSION_INTENT_RE.test(normalized) &&
@@ -338,23 +457,32 @@ export function patchSingleMissingField(
 
       const addr = { ...(draft.tomador_address ?? {}) };
       switch (addressMissing[0]!) {
-        case "tomador_street":
-          addr.street = value.slice(0, 255);
+        case "tomador_street": {
+          const parsed = parseStreetAndNumber(value);
+          if (parsed.street) {
+            addr.street = parsed.street;
+            if (parsed.number) addr.number = parsed.number;
+          } else {
+            addr.street = value.slice(0, 255);
+          }
           break;
-        case "tomador_number":
-          if (!/^\d+[a-z0-9-]*$/i.test(value)) return null;
+        }
+        case "tomador_number": {
+          if (!/^\d+[a-z0-9-]*$/i.test(value) || looksLikePhoneNumber(value)) return null;
+          if (!isValidAddressNumber(value)) return null;
           addr.number = value.slice(0, 32);
           break;
+        }
         case "tomador_district":
           addr.district = value.slice(0, 120);
           break;
         case "tomador_zip": {
-          const zip = onlyDigits(value);
-          if (zip.length !== 8) return null;
-          addr.zip_code = zip;
+          if (!looksLikeBrazilianZipCode(value)) return null;
+          addr.zip_code = onlyDigits(value);
           break;
         }
         case "tomador_city_ibge":
+          if (!looksLikeCityName(value)) return null;
           applyTomadorCityToAddress(addr, value);
           break;
         default:
@@ -375,12 +503,15 @@ export function patchSingleMissingField(
   switch (field) {
     case "tomador_name":
       if (parseServicePrefixText(value)) return null;
+      if (!looksLikePersonName(value)) return null;
       patch.tomador_name = value.slice(0, 255);
       break;
     case "tomador_document": {
       const doc = onlyDigits(value);
-      if (doc.length === 11 || doc.length === 14) patch.tomador_document = doc;
-      else return null;
+      if (doc.length === 11 || doc.length === 14) {
+        if (looksLikePhoneNumber(doc) && !/[^\d]/.test(value)) return null;
+        patch.tomador_document = doc;
+      } else return null;
       break;
     }
     case "amount_label": {
@@ -389,12 +520,15 @@ export function patchSingleMissingField(
       else return null;
       break;
     }
-    case "description":
+    case "description": {
       if (isVagueEmissionPhrase(value) || isDataRequestMessage(value) || parseCompetenceIsoFromLabel(value)) {
         return null;
       }
-      patch.description = value.slice(0, 2000);
+      const desc = extractDescriptionFreeform(value);
+      if (!desc) return null;
+      patch.description = desc.slice(0, 2000);
       break;
+    }
     case "competence_label": {
       const iso = parseCompetenceIsoFromLabel(value);
       if (iso) patch.competence_date = iso;
@@ -402,12 +536,19 @@ export function patchSingleMissingField(
       break;
     }
     case "service_code": {
-      const servicePrefix = parseServicePrefixText(value);
-      if (servicePrefix?.service_hint) {
-        patch.service_hint = servicePrefix.service_hint;
-        if (servicePrefix.description) patch.description = servicePrefix.description;
+      const parsed = parseServiceCodeFromText(value);
+      if (parsed.service_code) {
+        patch.service_code = parsed.service_code;
+        if (parsed.service_hint) patch.service_hint = parsed.service_hint;
+        if (parsed.description) patch.description = parsed.description;
       } else {
-        patch.service_code = value.replace(/\s/g, "");
+        const servicePrefix = parseServicePrefixText(value);
+        if (servicePrefix?.service_hint) {
+          patch.service_hint = servicePrefix.service_hint;
+          if (servicePrefix.description) patch.description = servicePrefix.description;
+        } else {
+          return null;
+        }
       }
       break;
     }
@@ -465,7 +606,7 @@ export function buildGreetingReply(
   return (
     `${saudacao} Tudo bem?\n\n` +
     `Posso ajudar com a emissão da NFS-e. Envie os dados aos poucos — vou reunindo tudo.\n\n` +
-    `Preciso de: nome do cliente, CPF/CNPJ, valor, descrição, data, código do serviço e *cidade* da prestação (ex.: Atibaia).\n` +
+    `Preciso de: nome do cliente, CPF/CNPJ, valor, descrição, data, código do serviço, *cidade* da prestação (ex.: Atibaia) e *endereço do tomador* (logradouro, número, bairro, CEP e cidade).\n` +
     `Digite *ajuda* para ver o formato.`
   );
 }

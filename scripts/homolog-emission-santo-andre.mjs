@@ -3,7 +3,7 @@
  * Sprint 15 — smoke homolog emissão autorizada Santo André (3547809).
  * Uso: API_URL=... npm run homolog:emission:santo-andre
  */
-import { homologConfig } from "./homolog-utils.mjs";
+import { homologConfig, homologTestAmountCents } from "./homolog-utils.mjs";
 
 const base = process.env.API_URL ?? homologConfig.apiBase;
 const email = process.env.SMOKE_EMAIL ?? homologConfig.email;
@@ -83,7 +83,7 @@ async function main() {
       service_id: serviceId,
       ibge_code: IBGE,
       competence_date: "2026-06-01",
-      amount_cents: 100_00,
+      amount_cents: homologTestAmountCents,
       description: "Sprint 15 homolog Santo André",
     }),
   });

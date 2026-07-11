@@ -19,6 +19,26 @@ export type NfseCancelResult = {
   raw: unknown;
 };
 
+export type NfseValidationIssue = {
+  field: string;
+  code: string;
+  message: string;
+};
+
+export type NfseValidationResult = {
+  valid: boolean;
+  issues: NfseValidationIssue[];
+  adapter_ok: boolean;
+};
+
+export type NfsePreviewResult = {
+  provider_kind: NfseProviderKind;
+  validation: NfseValidationResult;
+  adapter_ok: boolean;
+  focus_payload_sample?: Record<string, unknown>;
+  warnings?: string[];
+};
+
 export type FocusNacionalCredentials = {
   kind: "focus_nacional";
   token: string;
@@ -58,4 +78,9 @@ export interface INfseProvider {
     justificativa: string,
     credentials: NfseProviderCredentials,
   ): Promise<NfseCancelResult>;
+
+  preview(
+    payload: ExeqNfseV1,
+    credentials: NfseProviderCredentials,
+  ): Promise<NfsePreviewResult>;
 }

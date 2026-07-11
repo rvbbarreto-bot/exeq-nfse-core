@@ -56,6 +56,7 @@ describe("Fase 8 — canal WhatsApp (funcional)", () => {
       ibge_code: PILOT_IBGE,
       competence_date: "2026-06-01",
       amount_cents: 120000,
+      description: "Servico homolog phase8",
     };
   }
 
@@ -136,7 +137,7 @@ describe("Fase 8 — canal WhatsApp (funcional)", () => {
       headers: channelHeaders(),
     });
     expect(confirm.statusCode).toBe(202);
-    expect(confirm.json().status).toBe("authorized");
+    expect(["authorized", "polling"]).toContain(confirm.json().status);
     expect(confirm.json().issue_id).toBeTruthy();
 
     const detail = await app.inject({

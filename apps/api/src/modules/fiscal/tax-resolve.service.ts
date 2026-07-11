@@ -1,4 +1,9 @@
-import type { TaxRegime, TaxResolveRequest, TaxResolveResponse } from "@exeq/shared";
+import {
+  expandServiceCodeLookupCandidates,
+  type TaxRegime,
+  type TaxResolveRequest,
+  type TaxResolveResponse,
+} from "@exeq/shared";
 import type { Sql } from "../../db/client.js";
 import { mapRuleRowToResolved } from "./tax-resolve.mapper.js";
 
@@ -32,13 +37,14 @@ type RuleRow = {
   focus_field_overrides: Record<string, unknown> | null;
 };
 
-export async function resolveTaxParams(
+async function findPublishedTaxRule(
   db: Sql,
   tenantId: string,
+  profileName: string,
   input: TaxResolveRequest,
-): Promise<TaxResolveResponse> {
-  const profileName = input.fiscal_profile_name ?? "Perfil Piloto SP";
-
+  serviceCode: string,
+): Promise<RuleRow | undefined> {
+  const digitsOnly = serviceCode.replace(/\./g, "");
   const rows = await db<RuleRow[]>`
     SELECT
       r.id,
@@ -62,15 +68,33 @@ export async function resolveTaxParams(
       AND c.status = 'published'
       AND fp.name = ${profileName}
       AND r.ibge_code = ${input.ibge_code}
-      AND r.service_code = ${input.service_code}
       AND r.tax_regime = ${input.tax_regime}::exeq_core.tax_regime
       AND r.valid_from <= ${input.competence_date}::date
       AND (r.valid_to IS NULL OR r.valid_to >= ${input.competence_date}::date)
+      AND (
+        r.service_code = ${serviceCode}
+        OR REPLACE(r.service_code, '.', '') = ${digitsOnly}
+      )
     ORDER BY r.priority ASC, r.valid_from DESC
     LIMIT 1
   `;
+  return rows[0];
+}
 
-  const rule = rows[0];
+export async function resolveTaxParams(
+  db: Sql,
+  tenantId: string,
+  input: TaxResolveRequest,
+): Promise<TaxResolveResponse> {
+  const profileName = input.fiscal_profile_name ?? "Perfil Piloto SP";
+  const candidates = expandServiceCodeLookupCandidates(input.service_code);
+
+  let rule: RuleRow | undefined;
+  for (const code of candidates) {
+    rule = await findPublishedTaxRule(db, tenantId, profileName, input, code);
+    if (rule) break;
+  }
+
   if (!rule) {
     throw new TaxRuleNotFoundError({
       ibge_code: input.ibge_code,

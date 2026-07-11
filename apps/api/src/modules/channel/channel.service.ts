@@ -4,9 +4,10 @@ import type {
   ChannelSessionStatus,
   CreateChannelSessionRequest,
 } from "@exeq/shared";
-import { getMissingDraftFields, isChannelDraftReadyForConfirm, mergeChannelDraftPatch } from "@exeq/shared";
+import { getChannelCollectMissingFields, isChannelDraftReadyForConfirm, mergeChannelDraftPatch } from "@exeq/shared";
 import type { Sql } from "../../db/client.js";
 import { isChannelPhoneAllowed } from "./channel-phone-guard.js";
+import { resolveChannelDraftIds } from "./channel-draft-resolver.service.js";
 import { NotFoundError } from "../master-data/master-data.service.js";
 
 export class DuplicateChannelSessionError extends Error {
@@ -112,7 +113,7 @@ export async function getChannelSession(
   return {
     ...row,
     draft_payload: draft,
-    missing_fields: getMissingDraftFields(draft),
+    missing_fields: getChannelCollectMissingFields(draft),
   };
 }
 
@@ -128,16 +129,42 @@ export async function collectChannelSessionDraft(
   }
 
   const merged = mergeChannelDraftPatch(current.draft_payload, patch);
+  return persistChannelSessionDraft(db, tenantId, sessionId, merged, current.status);
+}
+
+/** Substitui o rascunho (ex.: cliente pediu "nova nota"). */
+export async function replaceChannelSessionDraft(
+  db: Sql,
+  tenantId: string,
+  sessionId: string,
+  draft: Partial<ChannelDraft>,
+): Promise<SessionRow & { missing_fields: string[] }> {
+  const current = await getChannelSession(db, tenantId, sessionId);
+  if (current.status === "emitted") {
+    return current;
+  }
+
+  return persistChannelSessionDraft(db, tenantId, sessionId, draft, current.status);
+}
+
+async function persistChannelSessionDraft(
+  db: Sql,
+  tenantId: string,
+  sessionId: string,
+  draft: Partial<ChannelDraft>,
+  previousStatus: ChannelSessionStatus,
+): Promise<SessionRow & { missing_fields: string[] }> {
+  const resolved = await resolveChannelDraftIds(db, tenantId, draft);
   let nextStatus: ChannelSessionStatus;
-  if (current.status === "pending_review") {
-    nextStatus = isChannelDraftReadyForConfirm(merged) ? "ready_to_confirm" : "collecting";
+  if (previousStatus === "pending_review") {
+    nextStatus = isChannelDraftReadyForConfirm(resolved) ? "ready_to_confirm" : "collecting";
   } else {
-    nextStatus = isChannelDraftReadyForConfirm(merged) ? "ready_to_confirm" : "collecting";
+    nextStatus = isChannelDraftReadyForConfirm(resolved) ? "ready_to_confirm" : "collecting";
   }
 
   const [row] = await db<SessionRow[]>`
     UPDATE exeq_core.channel_session SET
-      draft_payload = ${db.json(merged)},
+      draft_payload = ${db.json(resolved)},
       status = ${nextStatus}::exeq_core.channel_session_status,
       updated_at = now()
     WHERE tenant_id = ${tenantId}::uuid AND id = ${sessionId}::uuid
@@ -147,7 +174,7 @@ export async function collectChannelSessionDraft(
 
   return {
     ...row!,
-    missing_fields: getMissingDraftFields(merged),
+    missing_fields: getChannelCollectMissingFields(resolved),
   };
 }
 
@@ -275,4 +302,36 @@ export async function ackChannelNotification(
       sent_at = now()
     WHERE tenant_id = ${tenantId}::uuid AND id = ${notificationId}::uuid
   `;
+}
+
+/** Marca notificações pendentes como enviadas (resposta já entregue no debounce síncrono). */
+export async function ackPendingChannelNotificationsForIssue(
+  db: Sql,
+  tenantId: string,
+  issueId: string,
+): Promise<void> {
+  await db`
+    UPDATE exeq_core.channel_notification SET
+      status = 'sent'::exeq_core.channel_notification_status,
+      sent_at = now()
+    WHERE tenant_id = ${tenantId}::uuid
+      AND nf_issue_id = ${issueId}::uuid
+      AND status = 'pending'::exeq_core.channel_notification_status
+  `;
+}
+
+/** Indica se alguma notificação do issue já foi entregue (Evolution). */
+export async function hasDeliveredChannelNotificationForIssue(
+  db: Sql,
+  tenantId: string,
+  issueId: string,
+): Promise<boolean> {
+  const [row] = await db<{ id: string }[]>`
+    SELECT id FROM exeq_core.channel_notification
+    WHERE tenant_id = ${tenantId}::uuid
+      AND nf_issue_id = ${issueId}::uuid
+      AND status = 'sent'::exeq_core.channel_notification_status
+    LIMIT 1
+  `;
+  return Boolean(row);
 }

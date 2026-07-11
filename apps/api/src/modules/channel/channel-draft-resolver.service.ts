@@ -1,6 +1,10 @@
 import type { ChannelDraft } from "@exeq/shared";
 import {
   applyTomadorCityToAddress,
+  ChannelBusinessError,
+  expandServiceCodeLookupCandidates,
+  isValidTomadorDocument,
+  isWhatsAppTomadorComplete,
   looksLikeFiscalServiceCode,
   mergeChannelDraftPatch,
   normalizeIbge,
@@ -8,6 +12,8 @@ import {
   onlyDigits,
   parseAmountCentsFromLabel,
   parseCompetenceIsoFromLabel,
+  parseServiceCodeFromText,
+  resolveMunicipioIbgeFromText,
 } from "@exeq/shared";
 import type { Sql } from "../../db/client.js";
 import { createCustomer, DuplicateDocumentError, getCustomer, updateCustomer } from "../master-data/master-data.service.js";
@@ -28,28 +34,142 @@ export async function findCustomerIdByDocument(
   return row?.id ?? null;
 }
 
+type PortalCustomerRow = {
+  id: string;
+  document: string;
+  name: string;
+  address: Record<string, unknown> | null;
+};
+
+function customerAddressScore(address: Record<string, unknown> | null | undefined): number {
+  if (!address) return 0;
+  let score = 0;
+  if (String(address.street ?? "").trim()) score += 2;
+  if (String(address.number ?? "").trim()) score += 1;
+  if (String(address.district ?? "").trim()) score += 1;
+  if (onlyDigits(String(address.zip_code ?? "")).length === 8) score += 2;
+  if (String(address.ibge_code ?? "").length === 7) score += 2;
+  return score;
+}
+
+async function findPortalCustomersByName(
+  db: Sql,
+  tenantId: string,
+  name: string,
+): Promise<PortalCustomerRow[]> {
+  const normalized = name.trim();
+  if (normalized.length < 3) return [];
+  return db<PortalCustomerRow[]>`
+    SELECT id, document, name, address
+    FROM exeq_core.customers
+    WHERE tenant_id = ${tenantId}::uuid
+      AND is_active = true
+      AND lower(trim(name)) = lower(trim(${normalized}))
+    ORDER BY updated_at DESC
+  `;
+}
+
+async function linkTomadorFromPortalCustomer(
+  db: Sql,
+  tenantId: string,
+  next: ChannelDraft,
+): Promise<void> {
+  if (next.customer_id) return;
+
+  const whatsappComplete = isWhatsAppTomadorComplete(next);
+  const docDigits = onlyDigits(next.tomador_document ?? "");
+
+  const linkCustomerId = async (customerId: string) => {
+    next.customer_id = customerId;
+    if (whatsappComplete) return;
+
+    const customer = await getCustomer(db, tenantId, customerId);
+    if (!next.tomador_document?.trim() && customer.document) {
+      next.tomador_document = customer.document;
+    }
+    if (!next.tomador_name?.trim()) next.tomador_name = customer.name;
+    if (customer.address) {
+      next.tomador_address = mergeTomadorAddressPreferInbound(
+        next.tomador_address,
+        customer.address,
+      );
+    }
+  };
+
+  // 1. Busca por documento (prioridade máxima) — só vincula FK, não sobrescreve WhatsApp
+  if (docDigits && isValidTomadorDocument(docDigits)) {
+    const customerId = await findCustomerIdByDocument(db, tenantId, docDigits);
+    if (customerId) {
+      await linkCustomerId(customerId);
+      return;
+    }
+  }
+
+  // 2. Busca por nome (fallback) — nunca sobrescreve identidade/endereço já informados
+  if (!next.tomador_name?.trim() || next.tomador_name.trim().length < 10) return;
+
+  const matches = await findPortalCustomersByName(db, tenantId, next.tomador_name);
+  if (matches.length === 0) return;
+
+  let chosen = matches[0]!;
+  if (matches.length > 1) {
+    const byDoc = docDigits ? matches.find((m) => m.document === docDigits) : undefined;
+    if (byDoc) {
+      chosen = byDoc;
+    } else {
+      chosen = [...matches].sort(
+        (a, b) => customerAddressScore(b.address) - customerAddressScore(a.address),
+      )[0]!;
+    }
+  }
+
+  if (
+    next.tomador_document &&
+    isValidTomadorDocument(next.tomador_document) &&
+    chosen.document !== onlyDigits(next.tomador_document)
+  ) {
+    return;
+  }
+
+  await linkCustomerId(chosen.id);
+}
+
 export async function findServiceIdByCode(
   db: Sql,
   tenantId: string,
   serviceCode: string,
+  hint?: string,
 ): Promise<string | null> {
   const normalized = normalizeServiceCode(serviceCode);
   if (!normalized) return null;
 
-  const candidates = [
-    normalized,
-    normalized.replace(/\./g, ""),
-    normalized.replace(/\./g, "").replace(/^0+/, ""),
-  ].filter((v, i, arr) => v && arr.indexOf(v) === i);
+  const stripLeadingZeros = (code: string) =>
+    code.replace(/^(\d{1,2})\.0+/, "$1.").replace(/^0+(\d)/, "$1");
+
+  const candidates = expandServiceCodeLookupCandidates(normalized).flatMap((code) => [
+    code,
+    stripLeadingZeros(code),
+    `0${code}`,
+  ]).filter((v, i, arr) => v && arr.indexOf(v) === i);
 
   for (const code of candidates) {
     const [row] = await db<{ id: string }[]>`
       SELECT id FROM exeq_core.service_catalog_items
       WHERE tenant_id = ${tenantId}::uuid
-        AND (service_code = ${code} OR REPLACE(service_code, '.', '') = ${code.replace(/\./g, "")})
+        AND is_active = true
+        AND (
+          service_code = ${code}
+          OR REPLACE(service_code, '.', '') = ${code.replace(/\./g, "")}
+          OR service_code = ${stripLeadingZeros(code)}
+        )
       LIMIT 1
     `;
     if (row?.id) return row.id;
+  }
+
+  if (hint?.trim()) {
+    const resolved = await resolveServiceFromHint(db, tenantId, hint);
+    if (resolved.service_id) return resolved.service_id;
   }
 
   return null;
@@ -94,7 +214,9 @@ function mergeTomadorAddressPreferInbound(
     fill("complement", fromCustomer.complement);
     fill("district", fromCustomer.district);
     fill("zip_code", fromCustomer.zip_code?.replace(/\D/g, ""));
-    fill("ibge_code", fromCustomer.ibge_code);
+    if (!inbound?.city_name?.trim()) {
+      fill("ibge_code", fromCustomer.ibge_code);
+    }
     fill("state", fromCustomer.uf?.toUpperCase());
   }
 
@@ -107,15 +229,63 @@ async function resolveTomadorCityIbge(
 ): Promise<ChannelDraft["tomador_address"] | undefined> {
   const addr = draft.tomador_address;
   if (!addr) return undefined;
-  if (normalizeIbge(addr.ibge_code)) return addr;
 
   const cityHint = addr.city_name?.trim();
-  if (!cityHint) return addr;
+  if (cityHint) {
+    const ibgeFromCity =
+      (await resolveMunicipioIbgeFromDb(db, cityHint)) ?? resolveMunicipioIbgeFromText(cityHint);
+    if (ibgeFromCity) {
+      return { ...addr, ibge_code: ibgeFromCity, city_name: undefined };
+    }
+  }
 
-  const ibge = await resolveMunicipioIbgeFromDb(db, cityHint);
-  if (!ibge) return addr;
+  if (normalizeIbge(addr.ibge_code)) return addr;
 
-  return { ...addr, ibge_code: ibge, city_name: undefined };
+  return addr;
+}
+
+/** Preenche campos V11A/tomador quando o draft já tem FKs de master data (PATCH n8n/cutover). */
+export async function enrichChannelDraftFromMasterDataLinks(
+  db: Sql,
+  tenantId: string,
+  draft: ChannelDraft,
+): Promise<ChannelDraft> {
+  const next: ChannelDraft = { ...draft };
+
+  if (next.customer_id) {
+    try {
+      const customer = await getCustomer(db, tenantId, next.customer_id);
+      if (!next.tomador_name?.trim()) next.tomador_name = customer.name;
+      if (!next.tomador_document?.trim()) next.tomador_document = customer.document;
+      if (!isWhatsAppTomadorComplete(next) && customer.address) {
+        next.tomador_address = mergeTomadorAddressPreferInbound(
+          next.tomador_address,
+          customer.address as {
+            street?: string;
+            number?: string;
+            complement?: string;
+            district?: string;
+            zip_code?: string;
+            ibge_code?: string;
+            uf?: string;
+          },
+        );
+      }
+    } catch {
+      /* customer ausente — mantém draft */
+    }
+  }
+
+  if (next.service_id && !next.service_code) {
+    const [svc] = await db<{ service_code: string }[]>`
+      SELECT service_code FROM exeq_core.service_catalog_items
+      WHERE tenant_id = ${tenantId}::uuid AND id = ${next.service_id}::uuid
+      LIMIT 1
+    `;
+    if (svc?.service_code) next.service_code = svc.service_code;
+  }
+
+  return next;
 }
 
 /** Resolve tomador/serviço a partir dos campos V11A no draft (lookup ou create tomador). */
@@ -124,15 +294,25 @@ export async function resolveChannelDraftIds(
   tenantId: string,
   draft: ChannelDraft,
 ): Promise<ChannelDraft> {
-  const next: ChannelDraft = { ...draft };
+  let next = await enrichChannelDraftFromMasterDataLinks(db, tenantId, draft);
+
+  if (next.tomador_address) {
+    next.tomador_address = (await resolveTomadorCityIbge(db, next)) ?? next.tomador_address;
+  }
 
   promoteInvalidServiceCodeToHint(next);
+
+  await linkTomadorFromPortalCustomer(db, tenantId, next);
 
   if (!next.tomador_document) {
     delete next.customer_id;
   }
 
   if (!next.customer_id && next.tomador_document && next.tomador_name) {
+    if (!isValidTomadorDocument(next.tomador_document)) {
+      return next;
+    }
+
     const doc = onlyDigits(next.tomador_document);
     let customerId = await findCustomerIdByDocument(db, tenantId, doc);
 
@@ -156,6 +336,8 @@ export async function resolveChannelDraftIds(
       } catch (err) {
         if (err instanceof DuplicateDocumentError) {
           customerId = await findCustomerIdByDocument(db, tenantId, doc);
+        } else if (err instanceof Error && err.message === "INVALID_DOCUMENT") {
+          throw new ChannelBusinessError("INVALID_DOCUMENT", { document: doc });
         } else {
           throw err;
         }
@@ -165,8 +347,11 @@ export async function resolveChannelDraftIds(
     if (customerId) {
       next.customer_id = customerId;
       const customer = await getCustomer(db, tenantId, customerId);
-      if (customer.address) {
-        next.tomador_address = mergeTomadorAddressPreferInbound(next.tomador_address, customer.address);
+      if (!isWhatsAppTomadorComplete(next) && customer.address) {
+        next.tomador_address = mergeTomadorAddressPreferInbound(
+          next.tomador_address,
+          customer.address,
+        );
       }
       if (next.tomador_address && hasTomadorAddressFields(next.tomador_address)) {
         await updateCustomer(db, tenantId, customerId, {
@@ -188,12 +373,22 @@ export async function resolveChannelDraftIds(
   }
 
   if (!next.service_id && next.service_code) {
-    const serviceId = await findServiceIdByCode(db, tenantId, next.service_code);
+    const serviceId = await findServiceIdByCode(
+      db,
+      tenantId,
+      next.service_code,
+      next.description ?? next.service_hint,
+    );
     if (serviceId) {
       next.service_id = serviceId;
-    } else {
-      // Código fiscal válido mas ausente no catálogo — não bloquear resolução por hint.
-      delete next.service_code;
+    }
+  }
+
+  if (!next.service_id && next.description?.trim()) {
+    const resolved = await resolveServiceFromHint(db, tenantId, next.description);
+    if (resolved.service_id) {
+      next.service_id = resolved.service_id;
+      if (resolved.service_code) next.service_code = resolved.service_code;
     }
   }
 
@@ -280,6 +475,9 @@ export function applyLabeledFieldsToDraft(
 
   const serviceCode = normalizeServiceCode(labeled.service_code);
   if (serviceCode) next.service_code = serviceCode;
+  const parsedService = parseServiceCodeFromText(labeled.service_code);
+  if (parsedService.service_hint && !next.service_hint) next.service_hint = parsedService.service_hint;
+  if (parsedService.description && !next.description) next.description = parsedService.description;
 
   if (labeled.tomador_email) next.tomador_email = labeled.tomador_email;
 

@@ -351,6 +351,14 @@ export class BethaNfseProvider implements INfseProvider {
 
   }
 
+  async preview(
+    payload: ExeqNfseV1,
+    _credentials: NfseProviderCredentials,
+  ): Promise<import("../nfse-provider.types.js").NfsePreviewResult> {
+    const { previewNfsePayload } = await import("../nfse-provider.validation.js");
+    return previewNfsePayload(payload, this.kind);
+  }
+
 }
 
 

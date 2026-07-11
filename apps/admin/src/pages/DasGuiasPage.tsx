@@ -1,7 +1,9 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import type { EmitDasGuiaInput, TipoGuia } from "@exeq/shared";
+import type { EmitDasGuiaInput, GuiaFiscalResponse } from "@exeq/shared";
+
+type TipoGuia = GuiaFiscalResponse["tipo_guia"];
 import { api, ApiError } from "../api/client.js";
 import { AppShell } from "../components/AppShell.js";
 import { PortalPage } from "../components/PortalPage.js";

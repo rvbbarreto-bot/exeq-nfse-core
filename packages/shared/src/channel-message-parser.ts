@@ -1,7 +1,9 @@
 import type { ChannelDraft } from "./channel.js";
 import {
   getChannelCollectMissingFields,
+  getMissingDraftFields,
   isChannelDraftReadyForConfirm,
+  isWhatsAppTomadorComplete,
   sanitizeDraftForMissingCheck,
 } from "./channel.js";
 import {
@@ -17,6 +19,8 @@ import {
   parseAmountCentsFromLabel,
   parseAmountCentsFromFreeformText,
   parseCompetenceIsoFromLabel,
+  parseServiceCodeFromText,
+  extractFiscalServiceCode,
   type ChannelLabeledFields,
 } from "./channel-labeled-parser.js";
 import {
@@ -28,11 +32,24 @@ import {
   type ChannelMessageIntent,
   type ParsedChannelMessage,
   isDataRequestMessage,
+  isConversationStarted,
+  isChannelConfirmMessage,
+  isChannelCancelMessage,
+  extractDescriptionFreeform,
+  normalizeChannelInboundText,
   parseServicePrefixText,
   patchFromContextualMessage,
   patchSingleMissingField,
 } from "./channel-conversation.js";
 import { municipioLabelFromIbge, resolveMunicipioIbgeFromText } from "./pilot-municipios.js";
+import { looksLikePhoneNumber } from "./channel-address-heuristics.js";
+
+function draftDescriptionNeedsCorrection(draft: ChannelDraft | undefined): boolean {
+  const desc = draft?.description?.trim();
+  if (!desc) return false;
+  if (extractDescriptionFreeform(desc)) return false;
+  return true;
+}
 
 export type { ChannelMessageIntent, ParsedChannelMessage };
 export {
@@ -43,15 +60,15 @@ export {
   firstName,
   isConversationStarted,
   isDataRequestMessage,
+  isChannelConfirmMessage,
+  isChannelCancelMessage,
   isVagueEmissionPhrase,
-  looksLikeFiscalServiceCode,
+  normalizeChannelInboundText,
   parseServicePrefixText,
   patchFromContextualMessage,
   patchSingleMissingField,
 } from "./channel-conversation.js";
-
-const CONFIRM_RE =
-  /^(confirmar|confirmo|ok|sim|pode emitir|pode gerar|autorizar|segue|pode prosseguir)[\s.!]*$/i;
+export { looksLikeFiscalServiceCode } from "./channel-labeled-parser.js";
 
 const CANCEL_RE = /^(cancelar|cancela|desistir|nao|não)[\s.!]*$/i;
 
@@ -68,6 +85,7 @@ const REPEAT_LAST_RE =
 
 function parseDescription(text: string): string | undefined {
   const normalized = text.trim();
+  if (isChannelConfirmMessage(normalized) || isChannelCancelMessage(normalized)) return undefined;
   if (/^emitir\s+(uma\s+)?no?ts?\s*$/i.test(normalized)) return undefined;
   if (EMISSION_INTENT_RE.test(normalized)) return undefined;
 
@@ -94,7 +112,12 @@ function buildPatchFromLabeled(labeled: ChannelLabeledFields): Partial<ChannelDr
   if (labeled.description) patch.description = labeled.description.slice(0, 2000);
   const compLabeled = parseCompetenceIsoFromLabel(labeled.competence_label ?? "");
   if (compLabeled) patch.competence_date = compLabeled;
-  if (labeled.service_code) patch.service_code = labeled.service_code.replace(/\s/g, "");
+  if (labeled.service_code) {
+    const parsed = parseServiceCodeFromText(labeled.service_code);
+    if (parsed.service_code) patch.service_code = parsed.service_code;
+    if (parsed.service_hint) patch.service_hint = parsed.service_hint;
+    if (parsed.description && !patch.description) patch.description = parsed.description;
+  }
   const ibgeLabeled = labeled.ibge_code?.replace(/\D/g, "");
   if (ibgeLabeled?.length === 7) {
     patch.ibge_code = ibgeLabeled;
@@ -127,7 +150,7 @@ export function parseChannelMessageText(
   text: string,
   ctx?: { currentDraft?: ChannelDraft; repeatOfferPending?: boolean },
 ): ParsedChannelMessage {
-  const raw = text.trim();
+  const raw = normalizeChannelInboundText(text.trim());
   if (!raw) {
     return { intent: "unknown", patch: {} };
   }
@@ -138,10 +161,14 @@ export function parseChannelMessageText(
     return { intent: "repeat_last", patch: {} };
   }
 
-  if (CONFIRM_RE.test(normalized)) {
+  if (GREETING_RE.test(normalized) && !/\b(confirm|emit|nota|nfs|autoriz)/i.test(normalized)) {
+    return { intent: "greeting", patch: {} };
+  }
+
+  if (isChannelConfirmMessage(normalized)) {
     return { intent: "confirm", patch: {} };
   }
-  if (CANCEL_RE.test(normalized)) {
+  if (isChannelCancelMessage(normalized)) {
     return { intent: "cancel", patch: {} };
   }
   if (HELP_RE.test(normalized)) {
@@ -153,7 +180,7 @@ export function parseChannelMessageText(
     return { intent: "inform", patch: buildPatchFromLabeled(labeled) };
   }
 
-  if (ctx?.currentDraft) {
+  if (ctx?.currentDraft && isConversationStarted(ctx.currentDraft)) {
     const contextual = patchFromContextualMessage(normalized, ctx.currentDraft);
     if (Object.keys(contextual).length > 0) {
       return { intent: "inform", patch: contextual };
@@ -166,10 +193,24 @@ export function parseChannelMessageText(
   }
 
   const patch: Partial<ChannelDraft> = {};
+  const parsedService = parseServiceCodeFromText(normalized);
+  if (parsedService.service_code) {
+    patch.service_code = parsedService.service_code;
+    if (parsedService.service_hint) patch.service_hint = parsedService.service_hint;
+    if (parsedService.description) patch.description = parsedService.description;
+    return { intent: "inform", patch };
+  }
+  const serviceCode = extractFiscalServiceCode(normalized);
+  if (serviceCode) {
+    patch.service_code = serviceCode;
+    return { intent: "inform", patch };
+  }
   const formattedDoc = normalized.match(/\b[\d./-]{14,22}\b/);
   if (formattedDoc?.[0]) {
     const doc = onlyDigits(formattedDoc[0]);
-    if (doc.length === 11 || doc.length === 14) patch.tomador_document = doc;
+    if ((doc.length === 11 || doc.length === 14) && !looksLikePhoneNumber(doc)) {
+      patch.tomador_document = doc;
+    }
   }
   const amount = parseAmountCentsFromFreeformText(normalized);
   if (amount != null && amount > 0) patch.amount_cents = amount;
@@ -183,8 +224,13 @@ export function parseChannelMessageText(
       patch.tomador_address = addr;
     }
   } else {
-    const description = parseDescription(normalized);
-    if (description && !competence) patch.description = description;
+    const descCandidate = parseDescription(normalized) ?? extractDescriptionFreeform(normalized);
+    if (descCandidate && !competence) {
+      const current = ctx?.currentDraft;
+      const maySetDescription =
+        !current?.description || draftDescriptionNeedsCorrection(current);
+      if (maySetDescription) patch.description = descCandidate;
+    }
     const ibge = resolveMunicipioIbgeFromText(normalized);
     if (ibge) patch.ibge_code = ibge;
   }
@@ -209,6 +255,47 @@ export function parseChannelMessageText(
   }
 
   return { intent: "unknown", patch: {} };
+}
+
+function buildChannelUnresolvedDraftReply(
+  draft: ChannelDraft,
+  contactName?: string,
+): string | null {
+  const sanitized = sanitizeDraftForMissingCheck(draft);
+  if (isChannelDraftReadyForConfirm(sanitized)) return null;
+
+  const saudacao = (contactName || "Cliente").trim();
+  const draftMissing = getMissingDraftFields(sanitized);
+
+  if (
+    draftMissing.includes("customer_id") &&
+    sanitized.tomador_name?.trim() &&
+    sanitized.tomador_document?.trim()
+  ) {
+    return (
+      `${saudacao}: Não localizei o tomador *${sanitized.tomador_name.trim()}* com o documento informado.\n\n` +
+      `Confira nome e CPF/CNPJ (somente números) e envie novamente.\n\n` +
+      `Digite *ajuda* para instruções.`
+    );
+  }
+
+  if (draftMissing.includes("service_id") && sanitized.service_code?.trim()) {
+    return (
+      `${saudacao}: O código de serviço *${sanitized.service_code.trim()}* não está no catálogo.\n\n` +
+      `Informe o código LC 116 (ex.: 1.01) ou descreva o serviço.\n\n` +
+      `Digite *ajuda* para instruções.`
+    );
+  }
+
+  if (!isWhatsAppTomadorComplete(sanitized)) {
+    return (
+      `${saudacao}: Quase lá — confirme o endereço do tomador (logradouro, número, bairro, CEP e cidade).\n\n` +
+      `Pode enviar em mensagens separadas.\n\n` +
+      `Digite *ajuda* para instruções.`
+    );
+  }
+
+  return null;
 }
 
 export function buildChannelCollectReply(
@@ -256,23 +343,59 @@ export function buildChannelCollectReply(
   const allMissing = getChannelCollectMissingFields(sanitized);
 
   if (allMissing.length > 0) {
-    return buildV11aMissingReply(options?.contact_name, allMissing);
+    const labeled: ChannelLabeledFields = options?.labeled ?? {
+      tomador_name: sanitized.tomador_name,
+      tomador_document: sanitized.tomador_document,
+      amount_label:
+        sanitized.amount_cents != null
+          ? (sanitized.amount_cents / 100).toFixed(2).replace(".", ",")
+          : undefined,
+      description: sanitized.description,
+      competence_label: sanitized.competence_date,
+      service_code: sanitized.service_code,
+      ibge_code: municipioLabelFromIbge(sanitized.ibge_code) ?? sanitized.ibge_code,
+      tomador_street: sanitized.tomador_address?.street,
+      tomador_number: sanitized.tomador_address?.number,
+      tomador_district: sanitized.tomador_address?.district,
+      tomador_zip: sanitized.tomador_address?.zip_code,
+      tomador_city_ibge:
+        sanitized.tomador_address?.ibge_code ?? sanitized.tomador_address?.city_name,
+    };
+    return buildV11aMissingReply(options?.contact_name, allMissing, { labeled });
   }
+
+  const unresolved = buildChannelUnresolvedDraftReply(sanitized, options?.contact_name);
+  if (unresolved) return unresolved;
 
   const hints: Record<string, string> = {
     provider_id: "prestador (configurado automaticamente)",
-    customer_id: "tomador (cadastro)",
+    customer_id: "tomador (nome e CPF/CNPJ)",
     service_id: "serviço (catálogo)",
     ibge_code: "cidade da prestação",
     competence_date: "data da prestação (dd/mm/aaaa ou ontem/hoje)",
     amount_cents: "valor (ex.: R$ 1.400,89)",
   };
 
-  const need = missing.map((f) => hints[f] ?? f).join(", ");
+  const internalMissing = getMissingDraftFields(sanitized);
+  const need = [
+    ...missing.map((f) => hints[f] ?? f),
+    ...internalMissing.map((f) => hints[f] ?? f),
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  if (need) {
+    return (
+      `Para emitir a NFS-e, informe: ${need}.\n\n` +
+      `Pode enviar em mensagens separadas — informo só o que ainda faltar.\n` +
+      `Digite *ajuda* para instruções.`
+    );
+  }
+
+  const saudacao = (options?.contact_name || "Cliente").trim();
   return (
-    `Para emitir a NFS-e, informe: ${need}.\n\n` +
-    `Pode enviar em mensagens separadas — informo só o que ainda faltar.\n` +
-    `Digite *ajuda* para instruções.`
+    `${saudacao}: Recebi sua mensagem. Ainda estou organizando os dados da nota.\n\n` +
+    `Envie o próximo dado ou digite *ajuda* para ver o que preciso.`
   );
 }
 
@@ -281,7 +404,7 @@ export function buildChannelHelpReply(): string {
     `*Emissão NFS-e via WhatsApp*\n\n` +
     `1. Converse normalmente — pode mandar "bom dia" e depois os dados em várias mensagens.\n` +
     `2. Envie tomador, documento, valor, descrição, data, código do serviço e *cidade* da prestação.\n` +
-    `3. Revise o resumo e responda *confirmar*.\n` +
+    `3. Revise o resumo e responda *confirmar* (ou *confirmado*).\n` +
     `4. Áudio também funciona (transcrição no n8n).\n\n` +
     `Comandos: *confirmar* | *cancelar* | *ajuda* | *sim* (repetir última nota)`
   );

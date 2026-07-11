@@ -1,10 +1,12 @@
 import {
   type PublishChecklist,
+  type PublishGateId,
   PUBLISH_GATE_LABELS,
   normalizePublishChecklist,
 } from "@exeq/shared";
 
-export type { PublishChecklist };
+export type { PublishChecklist, PublishGateId };
+export { PUBLISH_GATE_LABELS };
 
 export const GATE_LABELS = PUBLISH_GATE_LABELS;
 

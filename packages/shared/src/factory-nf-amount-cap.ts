@@ -1,4 +1,4 @@
-/** Teto PO fábrica/homolog — proibido emitir NFS-e acima de R$ 4,00 em testes. */
+/** Teto PO — testes automatizados da fábrica (scripts/API). Canal WhatsApp: valor aberto ao cliente. */
 export const FACTORY_MAX_NF_AMOUNT_CENTS = 400;
 
 export class FactoryNfAmountCapExceededError extends Error {

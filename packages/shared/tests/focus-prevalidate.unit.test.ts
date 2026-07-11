@@ -15,13 +15,6 @@ const validDto = {
   tomador: {
     documento: "52998224725",
     nome: "Tomador",
-    endereco: {
-      street: "Rua Dona Sinha",
-      number: "100",
-      district: "Centro",
-      zip_code: "12940000",
-      ibge_code: "3504107",
-    },
   },
   servico: {
     codigo: "1.01",
@@ -42,24 +35,36 @@ const validDto = {
 };
 
 describe("focus-prevalidate", () => {
-  it("aceita DTO piloto valido", () => {
+  it("aceita DTO com tomador minimo (sem endereco)", () => {
     expect(() => assertFocusPrevalidate(validDto)).not.toThrow();
   });
 
-  it("rejeita Barueri fora do escopo operacional PO (3 municípios)", () => {
-    const issues = prevalidateExeqNfseV1ForFocus({
-      ...validDto,
-      servico: { ...validDto.servico, ibge_prestacao: "3505708" },
-    });
-    expect(issues.some((i) => i.code === "MUNICIPIO_NAO_HOMOLOGADO")).toBe(true);
+  it("aceita tomador de municipio diferente do prestador", () => {
+    expect(() =>
+      assertFocusPrevalidate({
+        ...validDto,
+        servico: { ...validDto.servico, ibge_prestacao: "3505708" },
+        tomador: {
+          documento: "11444777000161",
+          nome: "Tomador Barueri",
+          endereco: {
+            street: "Av Brasil",
+            number: "100",
+            district: "Centro",
+            zip_code: "06401000",
+            ibge_code: "3505708",
+          },
+        },
+      }),
+    ).not.toThrow();
   });
 
-  it("rejeita municipio fora do piloto", () => {
+  it("aceita prestacao em qualquer municipio IBGE valido", () => {
     const issues = prevalidateExeqNfseV1ForFocus({
       ...validDto,
       servico: { ...validDto.servico, ibge_prestacao: "3550308" },
     });
-    expect(issues.some((i) => i.code === "MUNICIPIO_NAO_HOMOLOGADO")).toBe(true);
+    expect(issues.some((i) => i.code === "MUNICIPIO_NAO_HOMOLOGADO")).toBe(false);
   });
 
   it("rejeita Simples sem codigo tributacao", () => {
@@ -71,12 +76,30 @@ describe("focus-prevalidate", () => {
     ).toThrow(FocusPrevalidateError);
   });
 
-  it("rejeita tomador sem endereco completo", () => {
+  it("nao exige endereco do tomador", () => {
     const issues = prevalidateExeqNfseV1ForFocus({
       ...validDto,
       tomador: { documento: "52998224725", nome: "Tomador" },
     });
-    expect(issues.some((i) => i.code === "TOMADOR_CEP_OBRIGATORIO")).toBe(true);
-    expect(issues.some((i) => i.code === "TOMADOR_IBGE_OBRIGATORIO")).toBe(true);
+    expect(issues.some((i) => i.code === "TOMADOR_CEP_OBRIGATORIO")).toBe(false);
+    expect(issues.some((i) => i.code === "TOMADOR_IBGE_OBRIGATORIO")).toBe(false);
+  });
+
+  it("valida coerencia CEP x IBGE quando ambos informados", () => {
+    const issues = prevalidateExeqNfseV1ForFocus({
+      ...validDto,
+      tomador: {
+        documento: "52998224725",
+        nome: "Tomador",
+        endereco: {
+          street: "Rua Teste",
+          number: "1",
+          district: "Centro",
+          zip_code: "12940000",
+          ibge_code: "3504107",
+        },
+      },
+    });
+    expect(issues.some((i) => i.code === "TOMADOR_CEP_IBGE_INCOERENTE")).toBe(true);
   });
 });

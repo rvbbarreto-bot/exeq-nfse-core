@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { mergeEmitTomadorIntoCustomer, isCompleteTomadorAddress } from "../src/emit-tomador.js";
+import {
+  mergeEmitTomadorIntoCustomer,
+  normalizeCustomerForEmission,
+  isCompleteTomadorAddress,
+} from "../src/emit-tomador.js";
 
 describe("emit-tomador", () => {
   const customer = {
@@ -37,5 +41,21 @@ describe("emit-tomador", () => {
       }),
     ).toBe(true);
     expect(isCompleteTomadorAddress({ street: "Rua A" })).toBe(false);
+  });
+
+  it("normaliza CEP legado Atibaia no cadastro", () => {
+    const normalized = normalizeCustomerForEmission({
+      document: "11444777000161",
+      name: "Cliente Teste",
+      email: null,
+      address: {
+        street: "Rua Dona Sinha",
+        number: "100",
+        district: "Centro",
+        zip_code: "12940000",
+        ibge_code: "3504107",
+      },
+    });
+    expect(normalized.address).toMatchObject({ zip_code: "12943480", ibge_code: "3504107" });
   });
 });

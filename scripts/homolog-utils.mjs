@@ -17,8 +17,19 @@ export const homologConfig = {
   password: process.env.SMOKE_PASSWORD ?? process.env.SEED_ADMIN_PASSWORD ?? "changeme",
 };
 
-/** Valor padrão NFS-e homolog — PO: R$ 1,00 */
-export const homologTestAmountCents = Number(process.env.HOMOLOG_TEST_AMOUNT_CENTS ?? "100");
+/** Valor padrão scripts fábrica — PO: R$ 1,00 (teto R$ 4,00 só nestes testes; WhatsApp: valor livre) */
+export const FACTORY_MAX_NF_AMOUNT_CENTS = 400;
+
+const rawHomologAmount = Number(process.env.HOMOLOG_TEST_AMOUNT_CENTS ?? "100");
+export const homologTestAmountCents = Math.min(rawHomologAmount, FACTORY_MAX_NF_AMOUNT_CENTS);
+
+export function assertHomologEmitAmountCap(amountCents) {
+  if (amountCents > FACTORY_MAX_NF_AMOUNT_CENTS) {
+    throw new Error(
+      `FACTORY_NF_AMOUNT_CAP_EXCEEDED:${amountCents}>${FACTORY_MAX_NF_AMOUNT_CENTS}`,
+    );
+  }
+}
 
 export async function fetchExeqHealth(port = homologConfig.apiPort) {
   try {

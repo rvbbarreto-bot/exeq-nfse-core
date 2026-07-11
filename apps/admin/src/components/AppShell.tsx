@@ -11,7 +11,9 @@ import {
   type AdminNavGroup,
 } from "../lib/admin-nav.js";
 import { APP_SIDEBAR_ID, MAIN_CONTENT_ID, navAriaCurrent } from "../lib/a11y-nav.js";
-import { clearToken, getUserRoles, isAccountantOnly } from "../lib/auth.js";
+import { getUserRoles, isAccountantOnly } from "../lib/auth.js";
+import { useAuthStore } from "../stores/authStore.js";
+import { ThemeToggle } from "./molecules/ThemeToggle/ThemeToggle.js";
 import { SkipLink } from "./SkipLink.js";
 
 function SidebarNavGroups({
@@ -120,7 +122,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [navOpen]);
 
   function logout() {
-    clearToken();
+    useAuthStore.getState().clearToken();
     window.location.href = "/login";
   }
 
@@ -164,6 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           roles={roles}
         />
         <div className="sidebar__footer">
+          <ThemeToggle />
           <span className="sidebar__roles">{roles.join(", ") || "admin"}</span>
         </div>
       </aside>

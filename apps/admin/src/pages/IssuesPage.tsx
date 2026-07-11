@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client.js";
 import { AppShell } from "../components/AppShell.js";
+import { Button } from "../components/atoms/Button/Button.js";
 import { PortalPage } from "../components/PortalPage.js";
 import { PortalPageHeader } from "../components/PortalPageHeader.js";
 import { ResponsiveTable } from "../components/ResponsiveTable.js";
@@ -103,6 +104,13 @@ export function IssuesPage() {
         <PortalPageHeader
           title="Emissoes NFS-e"
           description="Listagem paginada com filtros por status, municipio piloto e periodo."
+          actions={
+            <Button asChild variant="primary" size="sm">
+              <Link to="/issues/new" data-testid="issues-new-emission">
+                Nova emissao
+              </Link>
+            </Button>
+          }
         />
 
         <section className="dash-panel filters">
@@ -158,13 +166,13 @@ export function IssuesPage() {
               />
             </label>
           </div>
-          <div className="filter-actions">
-            <button type="button" onClick={applyFilters}>
+          <div className="filter-actions flex flex-wrap gap-2">
+            <Button type="button" onClick={applyFilters}>
               Aplicar filtros
-            </button>
-            <button type="button" className="btn-ghost" disabled={exporting} onClick={exportCsv}>
+            </Button>
+            <Button type="button" variant="ghost" disabled={exporting} onClick={exportCsv}>
               {exporting ? "Exportando..." : "Exportar CSV"}
-            </button>
+            </Button>
           </div>
           {exportError && <p className="error">{exportError}</p>}
         </section>

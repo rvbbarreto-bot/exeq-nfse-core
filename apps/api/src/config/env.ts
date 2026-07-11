@@ -111,6 +111,28 @@ const envSchema = z.object({
   RECEITA_GATEWAY_PROVIDER: z.enum(["mock", "http"]).default("mock"),
   /** Base URL mock/http Receita (ex.: http://127.0.0.1:19443). */
   RECEITA_DAS_CAPTURE_URL: z.string().url().optional(),
+  /** Timeout HTTP gateway Receita DAS/DARF. */
+  RECEITA_DAS_HTTP_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(30_000),
+  /** Retentativas em 502/503/timeout (producao). */
+  RECEITA_DAS_HTTP_RETRIES: z.coerce.number().int().min(0).max(3).default(1),
+  /** Emissao DAS/DARF via WhatsApp (intent separado da NFS-e). */
+  FISCAL_DAS_CHANNEL_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
+  /** Diretório local para PDF/XML das NFS-e (relativo à raiz do monorepo). */
+  NF_ARTIFACT_STORAGE_DIR: z.string().default("data/nf-artifacts"),
+  /** Força preview tributário canal/API (ignora flag tenant). */
+  FISCAL_PREVIEW_FORCE_ENABLED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  /** PO fábrica: teto em centavos só em testes automatizados via API/scripts (0 = sem teto). WhatsApp: valor livre. */
+  FACTORY_NF_AMOUNT_CAP_CENTS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .default(process.env.NODE_ENV === "production" ? 0 : 400),
 });
 
 export type Env = z.infer<typeof envSchema>;

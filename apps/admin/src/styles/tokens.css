@@ -1,0 +1,17 @@
+/* Admin design tokens — extends @exeq/ui-tokens */
+
+:root {
+  --exeq-radius-sm: 0.375rem;
+  --exeq-radius-md: 0.5rem;
+  --exeq-radius-lg: 0.75rem;
+  --exeq-space-xs: 0.25rem;
+  --exeq-space-sm: 0.5rem;
+  --exeq-space-md: 1rem;
+  --exeq-space-lg: 1.5rem;
+  --exeq-space-xl: 2rem;
+  --exeq-sidebar-width: 248px;
+  --exeq-content-max: 1100px;
+  --exeq-z-toast: 9000;
+  --exeq-z-modal: 8000;
+  --exeq-z-dropdown: 7000;
+}

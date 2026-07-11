@@ -9,6 +9,7 @@ import { getNfIssueForProcessing } from "../modules/issuance/nf-issue.service.js
 import { getNfseProvider } from "../modules/integration/nfse/nfse-provider.factory.js";
 import { resolveNfseCredentials } from "../modules/integration/nfse/nfse-credentials.service.js";
 import { resolveNfseProviderKind } from "../modules/integration/nfse/nfse-provider.resolver.js";
+import { deliverPendingNotificationsForIssue } from "../modules/channel/channel-notification-delivery.service.js";
 
 export type NfEmissionJob = {
   tenantId: string;
@@ -134,6 +135,21 @@ export function startWorkers(): {
     { connection: getRedisConnection() },
   );
 
+  emissionWorker.on("completed", async (job) => {
+    if (!job?.data) return;
+    const status = await withTenant(job.data.tenantId, async (tx) => {
+      const [row] = await tx<{ status: string }[]>`
+        SELECT status::text FROM exeq_core.nf_issue WHERE id = ${job.data.issueId}::uuid
+      `;
+      return row?.status;
+    });
+    if (status && ["authorized", "rejected", "cancelled", "failed"].includes(status)) {
+      await withTenant(job.data.tenantId, (tx) =>
+        deliverPendingNotificationsForIssue(tx, job.data.tenantId, job.data.issueId),
+      );
+    }
+  });
+
   const pollingWorker = new Worker<NfEmissionJob>(
     "nf-polling",
     async (job) => {
@@ -159,6 +175,10 @@ export function startWorkers(): {
 
       if (status && !["authorized", "rejected", "cancelled", "failed"].includes(status)) {
         await enqueueNfPolling(job.data, 5000);
+      } else if (status && ["authorized", "rejected", "cancelled", "failed"].includes(status)) {
+        await withTenant(job.data.tenantId, (tx) =>
+          deliverPendingNotificationsForIssue(tx, job.data.tenantId, job.data.issueId),
+        );
       }
     },
     { connection: getRedisConnection() },

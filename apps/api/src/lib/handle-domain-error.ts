@@ -3,7 +3,7 @@ import {
   CatalogNotEditableError,
   CatalogEmptyError,
 } from "../modules/fiscal/catalog.service.js";
-import { PublishGatesIncompleteError } from "@exeq/shared";
+import { FactoryNfAmountCapExceededError, PublishGatesIncompleteError, factoryNfAmountCapMessage } from "@exeq/shared";
 import {
   DuplicateDocumentError,
   NotFoundError,
@@ -48,6 +48,15 @@ export function handleDomainError(err: unknown, reply: FastifyReply): boolean {
       error: "TAX_RULE_NOT_FOUND",
       message: "Nenhuma regra fiscal publicada",
       details: err.details,
+    });
+    return true;
+  }
+  if (err instanceof FactoryNfAmountCapExceededError) {
+    reply.code(422).send({
+      error: "FACTORY_NF_AMOUNT_CAP_EXCEEDED",
+      message: factoryNfAmountCapMessage(err.maxCents),
+      amount_cents: err.amountCents,
+      max_cents: err.maxCents,
     });
     return true;
   }

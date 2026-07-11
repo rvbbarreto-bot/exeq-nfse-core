@@ -116,6 +116,50 @@ export const api = {
     );
   },
 
+  listCatalogsPendingReview(token: string) {
+    return request<{
+      items: Array<{
+        id: string;
+        version: number;
+        status: string;
+        rule_count: number;
+        pending_gates: string[];
+        created_at: string;
+      }>;
+    }>("/v1/fiscal/catalogs/pending-review", { token });
+  },
+
+  getCatalogDiff(token: string, id: string) {
+    return request<{
+      draft_rule_count: number;
+      published_rule_count: number;
+      added_rules: number;
+      removed_rules: number;
+      changed_rates: number;
+    }>(`/v1/fiscal/catalogs/${id}/diff`, { token });
+  },
+
+  listCatalogApprovals(token: string, id: string) {
+    return request<{
+      approvals: Array<{
+        id: string;
+        gate_id: string;
+        signature_ref: string;
+        approved_at: string;
+      }>;
+      checklist: NonNullable<Catalog["publish_checklist"]>;
+    }>(`/v1/fiscal/catalogs/${id}/approvals`, { token });
+  },
+
+  approveCatalogGate(token: string, id: string, gateId: string) {
+    return request<{ id: string; gate_id: string }>(`/v1/fiscal/catalogs/${id}/approvals`, {
+      method: "POST",
+      token,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gate_id: gateId }),
+    });
+  },
+
   importCsv(token: string, catalogId: string, csv: string) {
     return request<{
       imported: number;
@@ -160,6 +204,45 @@ export const api = {
       method: "POST",
       token,
     });
+  },
+
+  emitIssue(token: string, body: import("@exeq/shared").EmitNfseRequest) {
+    return request<{ issue_id: string; status: string; correlation_id: string }>("/v1/nf/issues", {
+      method: "POST",
+      token,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  },
+
+  fiscalPreview(token: string, body: import("@exeq/shared").FiscalPreviewRequest) {
+    return request<import("@exeq/shared").FiscalPreviewResponse>("/v1/fiscal/preview", {
+      method: "POST",
+      token,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  },
+
+  syncIssueArtifacts(token: string, id: string) {
+    return request<{ stored: string[]; skipped: string[] }>(`/v1/nf/issues/${id}/artifacts/sync`, {
+      method: "POST",
+      token,
+    });
+  },
+
+  async downloadIssueArtifact(token: string, issueId: string, kind: "pdf" | "xml", filename: string) {
+    const res = await fetch(`/v1/nf/issues/${issueId}/artifacts/${kind}/download`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new ApiError(res.status, await res.text());
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    anchor.click();
+    URL.revokeObjectURL(objectUrl);
   },
 
   listCharges(token: string, query: Record<string, string> = {}) {
@@ -319,6 +402,43 @@ export const api = {
     });
   },
 
+  listGuiaPagamentos(token: string, guiaId: string) {
+    return request<{ pagamentos: import("@exeq/shared").GuiaPagamentoResponse[] }>(
+      `/v1/das/guias/${guiaId}/pagamentos`,
+      { token },
+    );
+  },
+
+  registerGuiaPagamento(
+    token: string,
+    guiaId: string,
+    body: import("@exeq/shared").RegisterGuiaPagamentoInput,
+  ) {
+    return request<{ pagamento: import("@exeq/shared").GuiaPagamentoResponse; guia: GuiaFiscalResponse }>(
+      `/v1/das/guias/${guiaId}/pagamentos`,
+      {
+        method: "POST",
+        token,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
+  },
+
+  async downloadDasGuiaPdf(token: string, guiaId: string, filename: string) {
+    const res = await fetch(`/v1/das/guias/${guiaId}/pdf/download`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) throw new ApiError(res.status, await res.text());
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    anchor.click();
+    URL.revokeObjectURL(objectUrl);
+  },
+
   backfillTaxSnapshots(
     token: string,
     body: { days?: number; limit?: number; dry_run?: boolean },
@@ -367,6 +487,12 @@ export type NfIssueDetail = NfIssueListItem & {
   service_id: string;
   resolved_rule_id: string | null;
   correlation_id: string;
+  artifacts?: Array<{
+    id: string;
+    kind: "pdf" | "xml";
+    checksum_sha256: string;
+    created_at: string;
+  }>;
   events: NfIssueEvent[];
 };
 

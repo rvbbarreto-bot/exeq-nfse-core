@@ -5,9 +5,15 @@ import {
   buildPendingReviewReply,
   buildServiceAmbiguityReply,
   buildShortGreetingAck,
+  buildChannelEmissionReply,
+  buildChannelDraftForNewEmission,
+  isChannelEmissionTerminalStatus,
   isConversationStarted,
+  isChannelConfirmMessage,
   parseConsolidatedChannelMessages,
   parseServicePrefixText,
+  normalizeChannelInboundText,
+  isDasChannelRequest,
 } from "@exeq/shared";
 import type { ChannelDraft } from "@exeq/shared";
 import type { Sql } from "../../db/client.js";
@@ -23,11 +29,14 @@ import { resolveChannelEmissionDefaults } from "./channel-defaults.service.js";
 import { resolveChannelDraftIds } from "./channel-draft-resolver.service.js";
 import {
   collectChannelSessionDraft,
+  replaceChannelSessionDraft,
   createChannelSession,
   findActiveChannelSessionByPhone,
   getChannelSession,
   setChannelSessionPendingReview,
+  hasDeliveredChannelNotificationForIssue,
 } from "./channel.service.js";
+import { getNfIssueEmissionDetails } from "./channel-emission-details.service.js";
 import { applyChannelFiscalPreviewGate } from "./channel-fiscal-preview.service.js";
 import { confirmChannelSession } from "./confirm-channel-session.use-case.js";
 import {
@@ -40,6 +49,7 @@ import {
   shouldAttemptLlmFallback,
   type LlmExtractionOutput,
 } from "./llm-extraction.service.js";
+import { processChannelDasInbound } from "../das/process-channel-das-inbound.use-case.js";
 
 export type ProcessChannelInboundInput = {
   phone_e164: string;
@@ -57,6 +67,8 @@ export type ProcessChannelInboundResult = {
   reply_text: string;
   issue_id?: string;
   emitted: boolean;
+  /** Fase 2 já entregue via transition (texto + anexos) — debounce não repete Evolution. */
+  skip_evolution_reply?: boolean;
 };
 
 async function mergeAndResolveDraft(
@@ -76,8 +88,8 @@ async function mergeAndResolveDraft(
 
 function resolveInboundMessageText(input: ProcessChannelInboundInput): string {
   const transcribed = (input.transcribed_text ?? "").trim();
-  if (transcribed) return transcribed;
-  return (input.text ?? "").trim();
+  if (transcribed) return normalizeChannelInboundText(transcribed);
+  return normalizeChannelInboundText((input.text ?? "").trim());
 }
 
 async function logExchange(
@@ -134,6 +146,11 @@ async function replyWithMissingFields(
   replyOpts: { contact_name?: string },
   markSent: boolean,
 ): Promise<string> {
+  const current = await getChannelSession(db, tenantId, sessionId);
+  if (current.status === "ready_to_confirm") {
+    return collectReplyForSession(current, replyOpts);
+  }
+
   if (markSent && !missingListAlreadySent(draft)) {
     await mergeAndResolveDraft(db, tenantId, sessionId, {
       conversation_flags: withConversationFlags(draft, {
@@ -144,8 +161,8 @@ async function replyWithMissingFields(
     const refreshed = await getChannelSession(db, tenantId, sessionId);
     return collectReplyForSession(refreshed, replyOpts);
   }
-  const current = await getChannelSession(db, tenantId, sessionId);
-  return collectReplyForSession(current, replyOpts);
+  const latest = await getChannelSession(db, tenantId, sessionId);
+  return collectReplyForSession(latest, replyOpts);
 }
 
 function serviceAmbiguityReply(draft: ChannelDraft): string | null {
@@ -263,12 +280,21 @@ export async function processChannelInbound(
     return { session_id: session.id, status: session.status, reply_text: reply, emitted: false };
   }
 
-  const currentDraft = (await getChannelSession(db, tenantId, session.id)).draft_payload;
+  let currentDraft = (await getChannelSession(db, tenantId, session.id)).draft_payload;
 
   const finish = async (result: Omit<ProcessChannelInboundResult, "session_id">) => {
     await logExchange(db, tenantId, contact.id, session!.id, input, result.reply_text);
     return { session_id: session!.id, ...result };
   };
+
+  if (env.FISCAL_DAS_ENABLED && env.FISCAL_DAS_CHANNEL_ENABLED && isDasChannelRequest(messageText)) {
+    const dasResult = await processChannelDasInbound(db, tenantId, input.phone_e164, messageText);
+    return finish({
+      status: session.status,
+      reply_text: dasResult.reply_text,
+      emitted: dasResult.emitted,
+    });
+  }
 
   const markGreeted = async () => {
     await mergeAndResolveDraft(db, tenantId, session!.id, {
@@ -285,6 +311,23 @@ export async function processChannelInbound(
     repeatOfferPending: currentDraft.conversation_flags?.repeat_offer_pending === true,
   });
 
+  if (consolidated.hasNewEmissionRequest && isConversationStarted(currentDraft)) {
+    const providerId =
+      currentDraft.provider_id ??
+      (await resolveChannelEmissionDefaults(db, tenantId)).provider_id;
+    await replaceChannelSessionDraft(
+      db,
+      tenantId,
+      session.id,
+      buildChannelDraftForNewEmission(providerId),
+    );
+    currentDraft = (await getChannelSession(db, tenantId, session.id)).draft_payload;
+    consolidated = parseConsolidatedChannelMessages(messageText, {
+      currentDraft,
+      repeatOfferPending: false,
+    });
+  }
+
   const llmAttempt = await tryLlmExtractionFallback(
     db,
     tenantId,
@@ -295,6 +338,19 @@ export async function processChannelInbound(
     consolidated,
   );
   consolidated = llmAttempt.consolidated;
+
+  const flatConfirmText = normalizeChannelInboundText(messageText).replace(/\n+/g, " ").trim();
+  if (isChannelConfirmMessage(flatConfirmText)) {
+    consolidated = {
+      ...consolidated,
+      hasConfirm: true,
+      hasCancel: false,
+      socialOnly: false,
+      intents: consolidated.intents.includes("confirm")
+        ? consolidated.intents
+        : [...consolidated.intents, "confirm"],
+    };
+  }
 
   if (llmAttempt.pendingReview) {
     return finish({
@@ -364,7 +420,7 @@ export async function processChannelInbound(
         session.id,
         current.draft_payload,
         replyOpts,
-        !missingListAlreadySent(current.draft_payload),
+        consolidated.hasNewEmissionRequest || !missingListAlreadySent(current.draft_payload),
       );
       return finish({ status: current.status, reply_text: reply, emitted: false });
     }
@@ -394,7 +450,12 @@ export async function processChannelInbound(
     }
 
     const result = await confirmChannelSession(db, tenantId, session.id, correlationId);
-    if (result.issue_id && !result.duplicate) {
+    if (
+      result.issue_id &&
+      !result.duplicate &&
+      isChannelEmissionTerminalStatus(result.status) &&
+      result.status === "authorized"
+    ) {
       await saveSuccessfulEmissionToContact(
         db,
         tenantId,
@@ -404,12 +465,33 @@ export async function processChannelInbound(
       );
     }
 
+    const emissionDetails =
+      result.issue_id && result.status === "authorized"
+        ? await getNfIssueEmissionDetails(db, tenantId, result.issue_id)
+        : null;
+
+    const emissionReply = buildChannelEmissionReply({
+      issue_id: result.issue_id,
+      status: result.status,
+      focus_ref: result.focus_ref,
+      nfse_provider_kind: result.nfse_provider_kind,
+      numero_nfse: emissionDetails?.numero_nfse,
+      chave_acesso: emissionDetails?.chave_acesso,
+      has_pdf: emissionDetails?.has_pdf,
+      has_xml: emissionDetails?.has_xml,
+    });
+
+    const channelDelivered =
+      result.issue_id != null
+        ? await hasDeliveredChannelNotificationForIssue(db, tenantId, result.issue_id)
+        : false;
+
     return finish({
       status: result.status,
-      reply_text:
-        "Sua NFS-e foi enviada para processamento. Aguarde — avisaremos aqui quando houver resultado.",
+      reply_text: emissionReply.reply_text,
       issue_id: result.issue_id,
-      emitted: true,
+      emitted: Boolean(result.issue_id),
+      skip_evolution_reply: channelDelivered && emissionReply.terminal,
     });
   }
 

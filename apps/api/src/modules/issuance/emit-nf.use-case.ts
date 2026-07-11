@@ -1,11 +1,15 @@
 import {
   assertFocusPrevalidate,
   FocusPrevalidateError,
+  isTerminalNfIssueStatus,
+  resolveProviderIbgeCode,
   type EmitNfseRequest,
+  type NfIssueStatus,
 } from "@exeq/shared";
 import type { Sql } from "../../db/client.js";
 import { env } from "../../config/env.js";
 import { getProvider, getCustomer, getServiceCatalogItem } from "../master-data/master-data.service.js";
+import { mergeEmitTomadorIntoCustomer, normalizeCustomerForEmission } from "@exeq/shared";
 import { resolveTaxParams, TaxRuleNotFoundError } from "../fiscal/tax-resolve.service.js";
 import { createMunicipalRulesService } from "../fiscal/municipal-rules/municipal-rules.service.js";
 import { buildExeqNfseV1 } from "./build-nfse-v1.js";
@@ -17,22 +21,37 @@ import {
 } from "./nf-issue.service.js";
 import { processNfIssueUntilTerminal } from "./process-nf-issue.js";
 import { mapPrevalidateCodeToOperatorMessage } from "../integration/nfse/nfse-error-mapper.js";
-import { enqueueNfEmission } from "../../workers/queues.js";
+import { enqueueNfEmission, enqueueNfPolling } from "../../workers/queues.js";
 import { resolveNfseProviderKind } from "../integration/nfse/nfse-provider.resolver.js";
 import { resolveNfseCredentials } from "../integration/nfse/nfse-credentials.service.js";
 import { getNfseProvider } from "../integration/nfse/nfse-provider.factory.js";
+
+export type EmitNfseOptions = {
+  /** Processa submit + poll na mesma requisição (ex.: confirmação WhatsApp). */
+  forceSync?: boolean;
+  syncMaxPolls?: number;
+  syncPollDelayMs?: number;
+};
 
 export async function emitNfse(
   db: Sql,
   tenantId: string,
   input: EmitNfseRequest,
   correlationId: string,
+  options?: EmitNfseOptions,
 ) {
-  const nfseProviderKind = await resolveNfseProviderKind(db, input.ibge_code);
+  const providerRow = await getProvider(db, tenantId, input.provider_id);
+  // ibge_code: sempre do prestador — ISS devido no município do prestador (LC 116/2003)
+  const providerIbge = resolveProviderIbgeCode(providerRow.address);
+  if (!providerIbge) {
+    throw new Error("PROVIDER_IBGE_MISSING");
+  }
+
+  const nfseProviderKind = await resolveNfseProviderKind(db, providerIbge);
 
   let credentials;
   try {
-    credentials = await resolveNfseCredentials(db, tenantId, nfseProviderKind, input.ibge_code);
+    credentials = await resolveNfseCredentials(db, tenantId, nfseProviderKind, providerIbge);
   } catch (err) {
     if (err instanceof Error && err.message === "FOCUS_TOKEN_MISSING") {
       throw err;
@@ -43,14 +62,22 @@ export async function emitNfse(
   let issue = await createNfIssueDraft(db, tenantId, input, correlationId);
   issue = await transitionNfIssue(db, tenantId, issue.id, "pending_tax", "api");
 
-  const providerRow = await getProvider(db, tenantId, input.provider_id);
-  const customer = await getCustomer(db, tenantId, input.customer_id);
+  const customerRow = await getCustomer(db, tenantId, input.customer_id);
+  const customer = normalizeCustomerForEmission(
+    mergeEmitTomadorIntoCustomer(customerRow, input.tomador),
+  );
+
+  if (input.tomador && input.description?.trim()) {
+    if (input.amount_cents <= 0) {
+      throw new Error("EMIT_AMOUNT_INVALID");
+    }
+  }
   const service = await getServiceCatalogItem(db, tenantId, input.service_id);
 
   let tax;
   try {
     tax = await resolveTaxParams(db, tenantId, {
-      ibge_code: input.ibge_code,
+      ibge_code: providerIbge,
       service_code: service.service_code,
       tax_regime: providerRow.tax_regime,
       competence_date: input.competence_date,
@@ -67,13 +94,13 @@ export async function emitNfse(
     throw err;
   }
 
-  const municipalRules = await createMunicipalRulesService(db).resolveDtoByIbge(input.ibge_code);
+  const municipalRules = await createMunicipalRulesService(db).resolveDtoByIbge(providerIbge);
 
   const internalPayload = buildExeqNfseV1({
     provider: providerRow,
     customer,
     service,
-    ibge_code: input.ibge_code,
+    ibge_code: providerIbge,
     competence_date: input.competence_date,
     amount_cents: input.amount_cents,
     tax,
@@ -119,7 +146,8 @@ export async function emitNfse(
 
   const nfseProvider = getNfseProvider(nfseProviderKind);
 
-  if (env.NF_SYNC_PROCESSING) {
+  const shouldSync = env.NF_SYNC_PROCESSING || options?.forceSync === true;
+  if (shouldSync) {
     await processNfIssueUntilTerminal(
       db,
       tenantId,
@@ -127,17 +155,41 @@ export async function emitNfse(
       nfseProvider,
       credentials,
       nfseProviderKind,
+      options?.syncMaxPolls ?? (options?.forceSync ? 20 : 5),
+      options?.syncPollDelayMs ?? (options?.forceSync ? 3000 : 0),
     );
-    return getIssueSnapshot(db, tenantId, issue.id);
+    const snapshot = await getIssueSnapshot(db, tenantId, issue.id);
+    if (!isTerminalNfIssueStatus(snapshot.status as NfIssueStatus)) {
+      await enqueueAsyncEmissionFollowUp(snapshot.status as NfIssueStatus, {
+        tenantId,
+        issueId: issue.id,
+      });
+    }
+    return snapshot;
   }
 
   await enqueueNfEmission({ tenantId, issueId: issue.id });
   return issue;
 }
 
+async function enqueueAsyncEmissionFollowUp(
+  status: NfIssueStatus,
+  job: { tenantId: string; issueId: string },
+): Promise<void> {
+  if (status === "queued") {
+    await enqueueNfEmission(job);
+    return;
+  }
+  if (status === "submitting" || status === "polling") {
+    await enqueueNfPolling(job, 3000);
+  }
+}
+
 async function getIssueSnapshot(db: Sql, tenantId: string, issueId: string) {
   const [row] = await db`
-    SELECT id, status, idempotency_key, correlation_id, focus_ref, created_at::text AS created_at
+    SELECT id, status, idempotency_key, correlation_id, focus_ref,
+           nfse_provider_kind::text AS nfse_provider_kind,
+           created_at::text AS created_at
     FROM exeq_core.nf_issue
     WHERE tenant_id = ${tenantId}::uuid AND id = ${issueId}::uuid
   `;

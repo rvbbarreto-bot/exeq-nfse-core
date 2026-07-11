@@ -5,10 +5,12 @@ import {
   getMissingV11aFields,
   getMissingTomadorAddressFields,
   isValidFiscalDescription,
+  isValidTomadorName,
   type ChannelLabeledFields,
   onlyDigits,
   normalizeIbge,
 } from "./channel-labeled-parser.js";
+import { isValidTomadorDocument } from "./validation.js";
 import { emitNfseRequestSchema } from "./nf-issue.js";
 import { emitTomadorAddressSchema } from "./emit-tomador.js";
 
@@ -84,6 +86,18 @@ export const channelDraftSchema = z.object({
 
 export type ChannelDraft = z.infer<typeof channelDraftSchema>;
 
+/** Rascunho limpo ao pedir "nova nota" — mantém prestador e flags de conversa. */
+export function buildChannelDraftForNewEmission(providerId?: string): ChannelDraft {
+  return {
+    ...(providerId ? { provider_id: providerId } : {}),
+    conversation_flags: {
+      greeted: true,
+      missing_list_sent: false,
+      repeat_offer_pending: false,
+    },
+  };
+}
+
 /** Mescla patch no draft preservando sub-objetos (endereço tomador, flags). */
 export function mergeChannelDraftPatch(
   base: ChannelDraft | Partial<ChannelDraft> | undefined,
@@ -149,47 +163,104 @@ function draftToV11aFields(draft: ChannelDraft): ChannelLabeledFields {
 }
 
 function buildEmitTomadorFromDraft(draft: ChannelDraft) {
-  const addr = draft.tomador_address;
-  if (!addr?.street || !addr.number || !addr.district || !addr.zip_code || !addr.ibge_code) {
-    return undefined;
-  }
-  const parsed = emitTomadorAddressSchema.safeParse({
-    street: addr.street,
-    number: addr.number,
-    district: addr.district,
-    zip_code: onlyDigits(addr.zip_code),
-    ibge_code: normalizeIbge(addr.ibge_code) ?? addr.ibge_code,
-    complement: addr.complement,
-    uf: addr.state,
-  });
-  if (!parsed.success) return undefined;
-
   const doc = draft.tomador_document ? onlyDigits(draft.tomador_document) : undefined;
+  if (!doc || (doc.length !== 11 && doc.length !== 14)) return undefined;
+  if (!draft.tomador_name?.trim()) return undefined;
+
+  const addr = draft.tomador_address;
+  const hasAddress =
+    addr &&
+    (addr.street?.trim() ||
+      addr.number?.trim() ||
+      addr.district?.trim() ||
+      addr.zip_code?.trim() ||
+      addr.ibge_code?.trim() ||
+      addr.complement?.trim() ||
+      addr.state?.trim() ||
+      addr.city_name?.trim());
+
+  let address: z.infer<typeof emitTomadorAddressSchema> | undefined;
+  if (hasAddress && addr) {
+    const parsed = emitTomadorAddressSchema.safeParse({
+      street: addr.street?.trim() || undefined,
+      number: addr.number?.trim() || undefined,
+      district: addr.district?.trim() || undefined,
+      zip_code: addr.zip_code ? onlyDigits(addr.zip_code) : undefined,
+      ibge_code: (normalizeIbge(addr.ibge_code) ?? addr.ibge_code?.trim()) || undefined,
+      complement: addr.complement?.trim() || undefined,
+      uf: addr.state?.trim() || undefined,
+      city: addr.city_name?.trim() || undefined,
+    });
+    if (parsed.success && Object.values(parsed.data).some((v) => v != null && v !== "")) {
+      address = parsed.data;
+    }
+  }
+
   return {
-    document: doc && (doc.length === 11 || doc.length === 14) ? doc : undefined,
-    name: draft.tomador_name,
+    document: doc,
+    name: draft.tomador_name.trim(),
     email: draft.tomador_email?.includes("@") ? draft.tomador_email : undefined,
-    address: parsed.data,
+    ...(address && { address }),
   };
 }
 
-/** Gate WhatsApp: IDs resolvidos + campos V11A + endereço tomador coletados. */
+/** Tomador completo coletado no WhatsApp — fonte da verdade na emissão canal. */
+export function isWhatsAppTomadorComplete(draft: ChannelDraft): boolean {
+  return buildEmitTomadorFromDraft(draft) != null;
+}
+
+/** Gate WhatsApp: IDs resolvidos + campos V11A + tomador (documento + nome). */
 export function isChannelDraftReadyForConfirm(draft: ChannelDraft): boolean {
   if (draft.conversation_flags?.tax_preview_block) return false;
   if (!isDraftReady(draft)) return false;
   const labeled = draftToV11aFields(draft);
   if (getMissingV11aFields(labeled).length > 0) return false;
-  return getMissingTomadorAddressFields(labeled).length === 0;
+  return isWhatsAppTomadorComplete(draft);
 }
 
-/** Campos faltantes para resposta ao cliente (V11A + endereço tomador). */
+/** Campos faltantes para resposta ao cliente (V11A + tomador documento/nome). */
 export function getChannelCollectMissingFields(
   draft: ChannelDraft,
 ): Array<
   (typeof CHANNEL_V11A_REQUIRED)[number] | (typeof CHANNEL_TOMADOR_ADDRESS_FIELDS)[number]
 > {
   const labeled = draftToV11aFields(draft);
-  return [...getMissingV11aFields(labeled), ...getMissingTomadorAddressFields(labeled)];
+  const missing = [...getMissingV11aFields(labeled)];
+
+  if (!isValidTomadorDocument(labeled.tomador_document) && !missing.includes("tomador_document")) {
+    missing.push("tomador_document");
+  }
+  if (!isValidTomadorName(labeled.tomador_name) && !missing.includes("tomador_name")) {
+    missing.push("tomador_name");
+  }
+
+  if (missing.length > 0) return missing;
+
+  const draftMissing = getMissingDraftFields(draft);
+  if (draftMissing.includes("service_id") && !missing.includes("service_code")) {
+    missing.push("service_code");
+  }
+  if (draftMissing.includes("ibge_code") && !missing.includes("ibge_code")) {
+    missing.push("ibge_code");
+  }
+  if (draftMissing.includes("competence_date") && !missing.includes("competence_label")) {
+    missing.push("competence_label");
+  }
+  if (draftMissing.includes("amount_cents") && !missing.includes("amount_label")) {
+    missing.push("amount_label");
+  }
+  if (draftMissing.includes("customer_id")) {
+    if (!isValidTomadorName(labeled.tomador_name) && !missing.includes("tomador_name")) {
+      missing.push("tomador_name");
+    } else if (
+      !isValidTomadorDocument(labeled.tomador_document) &&
+      !missing.includes("tomador_document")
+    ) {
+      missing.push("tomador_document");
+    }
+  }
+
+  return missing;
 }
 
 export function sanitizeDraftForMissingCheck(draft: ChannelDraft): ChannelDraft {
@@ -208,6 +279,18 @@ export function draftToEmitRequest(
   if (missing.length > 0) {
     throw new Error(`CHANNEL_DRAFT_INCOMPLETE:${missing.join(",")}`);
   }
+
+  const tomador = buildEmitTomadorFromDraft(draft);
+  if (!tomador) {
+    throw new Error("CHANNEL_EMIT_TOMADOR_INCOMPLETE");
+  }
+  if (draft.amount_cents == null || draft.amount_cents <= 0) {
+    throw new Error("CHANNEL_EMIT_AMOUNT_MISSING");
+  }
+  if (!draft.description?.trim()) {
+    throw new Error("CHANNEL_EMIT_DESCRIPTION_MISSING");
+  }
+
   return emitNfseRequestSchema.parse({
     idempotency_key: idempotencyKey,
     provider_id: draft.provider_id,
@@ -216,8 +299,8 @@ export function draftToEmitRequest(
     ibge_code: draft.ibge_code,
     competence_date: draft.competence_date,
     amount_cents: draft.amount_cents,
-    description: draft.description,
-    tomador: buildEmitTomadorFromDraft(draft),
+    description: draft.description.trim(),
+    tomador,
   });
 }
 
@@ -241,20 +324,38 @@ export const channelNotificationEventSchema = z.enum([
 
 export type ChannelNotificationEvent = z.infer<typeof channelNotificationEventSchema>;
 
+export type ChannelEmissionDisplayContext = {
+  focus_ref?: string | null;
+  issue_id: string;
+  nfse_provider_kind?: "focus_nacional" | "betha" | string | null;
+  numero_nfse?: string | null;
+  chave_acesso?: string | null;
+  has_pdf?: boolean;
+  has_xml?: boolean;
+};
+
 export function buildChannelStatusMessage(
   event: ChannelNotificationEvent,
-  ctx: {
-    focus_ref?: string | null;
-    issue_id: string;
-    nfse_provider_kind?: "focus_nacional" | "betha" | string | null;
-  },
+  ctx: ChannelEmissionDisplayContext,
 ): string {
   const providerLabel = ctx.nfse_provider_kind === "betha" ? "Betha" : "Focus";
   const ref = ctx.focus_ref ?? "—";
 
   switch (event) {
-    case "nf.authorized":
-      return `Sua NFS-e foi autorizada. Ref ${providerLabel}: ${ref}. Protocolo: ${ctx.issue_id.slice(0, 8)}.`;
+    case "nf.authorized": {
+      const lines = ["Sua NFS-e foi autorizada!"];
+      if (ctx.numero_nfse) lines.push(`Número: ${ctx.numero_nfse}`);
+      if (ctx.chave_acesso) lines.push(`Chave de acesso: ${ctx.chave_acesso}`);
+      lines.push(`Ref ${providerLabel}: ${ref}`);
+      lines.push(`Protocolo: ${ctx.issue_id.slice(0, 8)}.`);
+      if (ctx.has_pdf || ctx.has_xml) {
+        const parts: string[] = [];
+        if (ctx.has_pdf) parts.push("PDF");
+        if (ctx.has_xml) parts.push("XML");
+        lines.push(`Segue(m) em anexo: ${parts.join(" e ")} da nota.`);
+      }
+      return lines.join("\n");
+    }
     case "nf.rejected":
       return `Nao foi possivel autorizar a NFS-e. Protocolo: ${ctx.issue_id.slice(0, 8)}. Fale com seu contador.`;
     case "nf.cancelled":
@@ -264,4 +365,77 @@ export function buildChannelStatusMessage(
     default:
       return `Atualizacao NFS-e: ${ctx.issue_id.slice(0, 8)}.`;
   }
+}
+
+const CHANNEL_TERMINAL_STATUSES = new Set([
+  "authorized",
+  "rejected",
+  "cancelled",
+  "failed",
+]);
+
+/** Resposta WhatsApp imediata após confirmar emissão — reflete status real da nf_issue. */
+export function buildChannelEmissionReply(ctx: {
+  issue_id: string;
+  status: string;
+  focus_ref?: string | null;
+  nfse_provider_kind?: string | null;
+  numero_nfse?: string | null;
+  chave_acesso?: string | null;
+  has_pdf?: boolean;
+  has_xml?: boolean;
+}): { reply_text: string; terminal: boolean } {
+  const baseCtx: ChannelEmissionDisplayContext = {
+    issue_id: ctx.issue_id,
+    focus_ref: ctx.focus_ref,
+    nfse_provider_kind: ctx.nfse_provider_kind,
+    numero_nfse: ctx.numero_nfse,
+    chave_acesso: ctx.chave_acesso,
+    has_pdf: ctx.has_pdf,
+    has_xml: ctx.has_xml,
+  };
+
+  if (ctx.status === "authorized") {
+    return {
+      reply_text: buildChannelStatusMessage("nf.authorized", baseCtx),
+      terminal: true,
+    };
+  }
+  if (ctx.status === "rejected") {
+    return {
+      reply_text: buildChannelStatusMessage("nf.rejected", baseCtx),
+      terminal: true,
+    };
+  }
+  if (ctx.status === "failed") {
+    return {
+      reply_text: buildChannelStatusMessage("nf.failed", baseCtx),
+      terminal: true,
+    };
+  }
+  if (ctx.status === "cancelled") {
+    return {
+      reply_text: buildChannelStatusMessage("nf.cancelled", baseCtx),
+      terminal: true,
+    };
+  }
+
+  if (ctx.status === "queued") {
+    return {
+      reply_text:
+        "Recebi sua confirmação, mas a emissão ainda não foi enviada ao provedor fiscal. " +
+        "Aguarde alguns instantes — avisaremos aqui quando houver resultado.",
+      terminal: false,
+    };
+  }
+
+  return {
+    reply_text:
+      "Sua NFS-e foi enviada para processamento. Aguarde — avisaremos aqui quando houver resultado.",
+    terminal: false,
+  };
+}
+
+export function isChannelEmissionTerminalStatus(status: string): boolean {
+  return CHANNEL_TERMINAL_STATUSES.has(status);
 }

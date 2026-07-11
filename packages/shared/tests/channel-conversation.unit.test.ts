@@ -133,4 +133,25 @@ describe("channel-conversation multi-mensagem", () => {
     );
     expect(patch.service_hint).toBe("desenvolvimento de software");
   });
+
+  it("endereço livre com V11A incompleto (logradouro + bairro)", () => {
+    const draft = {
+      amount_cents: 10_000,
+      description: "Serviços",
+      competence_date: "2026-06-22",
+      ibge_code: "3504107",
+      tomador_document: "26391118888",
+      service_code: "01.07.01",
+    };
+    expect(patchFromContextualMessage("Rua josé florido 108", draft).tomador_address).toMatchObject({
+      street: "Rua josé florido",
+      number: "108",
+    });
+    expect(
+      patchFromContextualMessage("Jardim Alvinopolis", {
+        ...draft,
+        tomador_address: { street: "Rua josé florido", number: "108" },
+      }).tomador_address?.district,
+    ).toBe("Jardim Alvinopolis");
+  });
 });

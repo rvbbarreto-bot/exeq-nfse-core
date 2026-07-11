@@ -140,6 +140,35 @@ if (!existingService) {
   console.log(`OK — Servico ja existe: ${serviceCode}`);
 }
 
+await sql`
+  UPDATE exeq_core.service_catalog_items
+  SET service_code = '1.07',
+      lc116_item = '1.07',
+      description = 'Suporte técnico em informática, inclusive instalação'
+  WHERE tenant_id = ${tenantId}::uuid
+    AND service_code = '01.07.01'
+`;
+
+const [maintenanceService] = await sql`
+  SELECT id FROM exeq_core.service_catalog_items
+  WHERE tenant_id = ${tenantId}::uuid AND service_code = '1.07'
+  LIMIT 1
+`;
+if (!maintenanceService) {
+  await sql`
+    INSERT INTO exeq_core.service_catalog_items (
+      tenant_id, service_code, description, lc116_item, is_active
+    ) VALUES (
+      ${tenantId}::uuid,
+      '1.07',
+      'Suporte técnico em informática, inclusive instalação',
+      '1.07',
+      true
+    )
+  `;
+  console.log("OK — Servico 1.07 (suporte tecnico) criado");
+}
+
 const [existingCustomer] = await sql`
   SELECT id FROM exeq_core.customers
   WHERE tenant_id = ${tenantId}::uuid AND document = ${customerDoc}

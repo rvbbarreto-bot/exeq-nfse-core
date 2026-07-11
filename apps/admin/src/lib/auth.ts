@@ -1,14 +1,31 @@
 const TOKEN_KEY = "exeq_admin_token";
 
+function migrateLegacyToken(): void {
+  if (typeof window === "undefined") return;
+  const legacy = localStorage.getItem(TOKEN_KEY);
+  if (legacy && !sessionStorage.getItem(TOKEN_KEY)) {
+    sessionStorage.setItem(TOKEN_KEY, legacy);
+    localStorage.removeItem(TOKEN_KEY);
+  }
+}
+
+function storage(): Storage {
+  migrateLegacyToken();
+  return sessionStorage;
+}
+
 export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  if (typeof window === "undefined") return null;
+  return storage().getItem(TOKEN_KEY);
 }
 
 export function setToken(token: string): void {
-  localStorage.setItem(TOKEN_KEY, token);
+  storage().setItem(TOKEN_KEY, token);
 }
 
 export function clearToken(): void {
+  if (typeof window === "undefined") return;
+  sessionStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(TOKEN_KEY);
 }
 

@@ -117,7 +117,8 @@ function printHandoff(smokeOk) {
 ║  Logs:    .homolog/api.log | admin.log | worker.log              ║
 ║  Status:  npm run homolog:status                                 ║
 ║  Smoke:   npm run homolog:smoke                                  ║
-║  Cutover: npm run homolog:channel:cutover                        ║
+║  Gate:    npm run homolog:channel:gate (sem emissão NF fábrica)  ║
+║  Reset QA: npm run homolog:channel:reset-qa -- +55… --clear-msgs ║
 ╠══════════════════════════════════════════════════════════════════╣
 ║  Evidência PO: anexe saída deste comando + prints do portal        ║
 ╚══════════════════════════════════════════════════════════════════╝
@@ -163,8 +164,10 @@ async function main() {
   dockerComposeUp();
   await new Promise((r) => setTimeout(r, 5000));
 
-  log("3/6 — migrate + seed...");
+  log("3/6 — migrate + seed + catálogo publicado + master data...");
   runSync("npm", ["run", "db:setup"]);
+  runSync("node", ["--import", "tsx", "scripts/homolog-restore-published-catalog.mjs"]);
+  runSync("npm", ["run", "homolog:focus:ensure-data"]);
 
   log("4/6 — API, Admin e Worker (background)...");
   const api = startDetached("dev", "api.log");
@@ -172,11 +175,10 @@ async function main() {
   await new Promise((r) => setTimeout(r, 4000));
   const admin = startDetached("dev:admin", "admin.log");
   log(`   Admin pid ${admin.pid} → ${admin.logFile}`);
-  if (qaEnv.NF_SYNC_PROCESSING !== "true") {
-    const worker = startDetached("worker", "worker.log", ["-w", "@exeq/api"]);
-    log(`   Worker pid ${worker.pid} → ${worker.logFile}`);
-  } else {
-    log("   Worker omitido — NF_SYNC_PROCESSING=true (emissão síncrona na API)");
+  const worker = startDetached("worker", "worker.log", ["-w", "@exeq/api"]);
+  log(`   Worker pid ${worker.pid} → ${worker.logFile} (poll assíncrono + fase 2 WhatsApp)`);
+  if (qaEnv.NF_SYNC_PROCESSING === "true") {
+    log("   NF_SYNC_PROCESSING=true — submit síncrono na API; worker faz poll pós-timeout");
   }
 
   log("5/6 — Aguardando serviços...");

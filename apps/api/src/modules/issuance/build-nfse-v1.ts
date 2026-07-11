@@ -52,7 +52,7 @@ export function buildExeqNfseV1(input: {
     },
     servico: {
       codigo: input.service.service_code,
-      descricao: input.description ?? input.service.description,
+      descricao: (input.description ?? input.service.description).trim(),
       ibge_prestacao: input.ibge_code,
       valor_servico_cents: input.amount_cents,
       competencia: input.competence_date,

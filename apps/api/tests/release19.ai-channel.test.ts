@@ -1,4 +1,15 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("../src/config/env.js", () => ({
+  env: {
+    CHANNEL_LLM_FALLBACK_ENABLED: true,
+    OPENAI_API_KEY: undefined,
+    LLM_CONFIDENCE_THRESHOLD: 0.5,
+    LLM_EXTRACTION_MODEL: "gpt-4o-mini",
+    LLM_TIMEOUT_MS: 8000,
+  },
+}));
+
 import { buildApp } from "../src/app.js";
 import { closeDb, withTenant } from "../src/db/client.js";
 import { runMigrations } from "../src/db/migrate.js";

@@ -171,6 +171,10 @@ async function runPolling(
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function processNfIssueUntilTerminal(
   db: Sql,
   tenantId: string,
@@ -179,11 +183,15 @@ export async function processNfIssueUntilTerminal(
   credentials: NfseProviderCredentials,
   providerKind: NfseProviderKind,
   maxPolls = 5,
+  pollDelayMs = 0,
 ): Promise<NfIssueStatus> {
   for (let i = 0; i < maxPolls; i++) {
     await processNfIssueLifecycle(db, tenantId, issueId, provider, credentials, providerKind);
     const issue = await getNfIssueForProcessing(db, tenantId, issueId);
     if (isTerminalNfIssueStatus(issue.status)) return issue.status;
+    if (pollDelayMs > 0 && i < maxPolls - 1) {
+      await sleep(pollDelayMs);
+    }
   }
   const issue = await getNfIssueForProcessing(db, tenantId, issueId);
   return issue.status;

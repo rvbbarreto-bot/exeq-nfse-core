@@ -22,6 +22,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     label: "NFS-e e Cobranca",
     items: [
       { to: "/issues", label: "Emissoes" },
+      { to: "/issues/new", label: "Nova emissao" },
       { to: "/charges", label: "Cobrancas" },
       { to: "/channel", label: "Canal WhatsApp" },
     ],

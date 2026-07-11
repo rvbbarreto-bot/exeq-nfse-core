@@ -37,7 +37,7 @@ export const ATIBAIA_MUNICIPAL_RULES: MunicipalEmissionRules = {
       street: "Rua Dona Sinha",
       number: "100",
       district: "Centro",
-      zip_code: "12940000",
+      zip_code: "12943480",
     },
   },
   observacao: "CNC NFS-e: não informar inscricao_municipal_prestador (E0120).",

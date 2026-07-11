@@ -5,6 +5,8 @@ import {
   getMissingTomadorAddressFields,
   getMissingV11aFields,
   parseAmountCentsFromLabel,
+  parseServiceCodeFromText,
+  expandServiceCodeLookupCandidates,
 } from "../src/channel-labeled-parser.js";
 
 const PO_SAMPLE = `Nome do cliente: MARIA BEATRIZ DUARTE MONTEIRO DE OLIVEIRA
@@ -60,5 +62,23 @@ describe("channel-labeled-parser V11A", () => {
     expect(getMissingTomadorAddressFields({ tomador_city_ibge: "Atibaia" })).not.toContain(
       "tomador_city_ibge",
     );
+  });
+
+  it("nao interpreta codigo fiscal 01.07.01 como valor monetario", () => {
+    expect(parseAmountCentsFromLabel("01.07.01")).toBeUndefined();
+    expect(parseAmountCentsFromLabel("199,00")).toBe(19_900);
+  });
+
+  it("parseServiceCodeFromText extrai 1.07 e descrição", () => {
+    const parsed = parseServiceCodeFromText(
+      "1.07 Suporte técnico em informática, inclusive instalação",
+    );
+    expect(parsed.service_code).toBe("1.07");
+    expect(parsed.description).toMatch(/Suporte técnico/i);
+  });
+
+  it("expandServiceCodeLookupCandidates liga 01.07.01 a 1.07", () => {
+    expect(expandServiceCodeLookupCandidates("01.07.01")).toContain("1.07");
+    expect(expandServiceCodeLookupCandidates("1.07")).toContain("01.07.01");
   });
 });

@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
-import type { EmitDasGuiaInput, GuiaFiscalResponse, ListDasGuiasQuery } from "@exeq/shared";
+import {
+  evaluateGuiaFiscalStatusTransition,
+  type EmitDasGuiaInput,
+  type GuiaFiscalResponse,
+  type GuiaPagamentoResponse,
+  type ListDasGuiasQuery,
+  type RegisterGuiaPagamentoInput,
+} from "@exeq/shared";
 import type { Sql } from "../../db/client.js";
 import { captureDasReceita, captureDarfReceita } from "./receita-gateway.service.js";
+import { storeDasGuiaPdf } from "./das-pdf.service.js";
 
 type GuiaRow = {
   id: string;
@@ -49,6 +57,16 @@ export class GuiaNotFoundError extends Error {
   constructor() {
     super("GUIA_NOT_FOUND");
     this.name = "GuiaNotFoundError";
+  }
+}
+
+export class GuiaPagamentoTransitionError extends Error {
+  constructor(
+    readonly fromStatus: GuiaFiscalResponse["status"],
+    readonly toStatus: GuiaFiscalResponse["status"],
+  ) {
+    super(`GUIA_STATUS_TRANSITION_DENIED:${fromStatus}->${toStatus}`);
+    this.name = "GuiaPagamentoTransitionError";
   }
 }
 
@@ -176,8 +194,6 @@ export async function emitDasGuia(
         })
       : await captureDasReceita({ cnpj, competencia: input.competencia });
 
-  const pdfKey = `das/${tenantId}/${idempotencyKey}.pdf`;
-
   const [row] = await db<GuiaRow[]>`
     INSERT INTO exeq_das.guia_fiscal (
       tenant_id, provider_id, tipo_guia, competencia, data_vencimento,
@@ -196,7 +212,7 @@ export async function emitDasGuia(
       ${capture.pixCopiaCola},
       'DISPONIVEL',
       ${capture.complianceStatus},
-      ${pdfKey},
+      NULL,
       ${idempotencyKey},
       ${JSON.stringify({ pdf_size: capture.pdfBytes.length })}::jsonb
     )
@@ -208,5 +224,121 @@ export async function emitDasGuia(
       pdf_storage_key, versao_atual, created_at, updated_at
   `;
 
-  return mapGuia(row!);
+  const pdfKey = await storeDasGuiaPdf(tenantId, row!.id, capture.pdfBytes);
+  const [stored] = await db<GuiaRow[]>`
+    UPDATE exeq_das.guia_fiscal
+    SET pdf_storage_key = ${pdfKey}, updated_at = now()
+    WHERE tenant_id = ${tenantId}::uuid AND id = ${row!.id}::uuid
+    RETURNING
+      id, provider_id, tipo_guia, competencia,
+      data_vencimento::text AS data_vencimento,
+      valor_principal::text, valor_multa::text, valor_juros::text, valor_total::text,
+      linha_digitavel, pix_copia_cola, status, compliance_status, compliance_motivo,
+      pdf_storage_key, versao_atual, created_at, updated_at
+  `;
+
+  return mapGuia(stored!);
+}
+
+type PagamentoRow = {
+  id: string;
+  guia_fiscal_id: string;
+  valor_pago: string;
+  data_pagimento: string;
+  meio: GuiaPagamentoResponse["meio"];
+  comprovante_url: string | null;
+  created_at: Date;
+};
+
+function mapPagamento(row: PagamentoRow): GuiaPagamentoResponse {
+  return {
+    id: row.id,
+    guia_fiscal_id: row.guia_fiscal_id,
+    valor_pago: Number(row.valor_pago),
+    data_pagamento: row.data_pagamento,
+    meio: row.meio,
+    comprovante_url: row.comprovante_url,
+    created_at: row.created_at.toISOString(),
+  };
+}
+
+export async function listGuiaPagamentos(
+  db: Sql,
+  tenantId: string,
+  guiaId: string,
+): Promise<GuiaPagamentoResponse[]> {
+  const guia = await getDasGuia(db, tenantId, guiaId);
+  void guia;
+
+  const rows = await db<PagamentoRow[]>`
+    SELECT
+      id, guia_fiscal_id,
+      valor_pago::text AS valor_pago,
+      data_pagamento::text AS data_pagamento,
+      meio, comprovante_url, created_at
+    FROM exeq_das.guia_pagamento
+    WHERE tenant_id = ${tenantId}::uuid AND guia_fiscal_id = ${guiaId}::uuid
+    ORDER BY created_at DESC
+  `;
+  return rows.map(mapPagamento);
+}
+
+export async function registerGuiaPagamento(
+  db: Sql,
+  tenantId: string,
+  guiaId: string,
+  input: RegisterGuiaPagamentoInput,
+): Promise<{ pagamento: GuiaPagamentoResponse; guia: GuiaFiscalResponse }> {
+  const [guiaRow] = await db<{ id: string; status: GuiaFiscalResponse["status"] }[]>`
+    SELECT id, status FROM exeq_das.guia_fiscal
+    WHERE tenant_id = ${tenantId}::uuid AND id = ${guiaId}::uuid
+    LIMIT 1
+  `;
+  if (!guiaRow) throw new GuiaNotFoundError();
+
+  const decision = evaluateGuiaFiscalStatusTransition(guiaRow.status, "PAGO");
+  if (decision !== "allow") {
+    throw new GuiaPagamentoTransitionError(guiaRow.status, "PAGO");
+  }
+
+  const [pagamentoRow] = await db<PagamentoRow[]>`
+    INSERT INTO exeq_das.guia_pagamento (
+      tenant_id, guia_fiscal_id, valor_pago, data_pagamento, meio, comprovante_url
+    ) VALUES (
+      ${tenantId}::uuid,
+      ${guiaId}::uuid,
+      ${input.valor_pago},
+      ${input.data_pagamento}::date,
+      ${input.meio},
+      ${input.comprovante_url ?? null}
+    )
+    RETURNING
+      id, guia_fiscal_id,
+      valor_pago::text AS valor_pago,
+      data_pagamento::text AS data_pagamento,
+      meio, comprovante_url, created_at
+  `;
+
+  await db`
+    UPDATE exeq_das.guia_fiscal
+    SET status = 'PAGO', updated_at = now()
+    WHERE tenant_id = ${tenantId}::uuid AND id = ${guiaId}::uuid AND status = ${guiaRow.status}
+  `;
+
+  const guia = await getDasGuia(db, tenantId, guiaId);
+  return { pagamento: mapPagamento(pagamentoRow!), guia };
+}
+
+export async function getDasGuiaPdfMeta(
+  db: Sql,
+  tenantId: string,
+  guiaId: string,
+): Promise<{ pdf_storage_key: string | null }> {
+  const [row] = await db<{ pdf_storage_key: string | null }[]>`
+    SELECT pdf_storage_key FROM exeq_das.guia_fiscal
+    WHERE tenant_id = ${tenantId}::uuid AND id = ${guiaId}::uuid
+    LIMIT 1
+  `;
+  if (!row) throw new GuiaNotFoundError();
+  return row;
 }

@@ -13,13 +13,21 @@ import { homologConfig } from "./homolog-utils.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 config({ path: path.join(root, ".env") });
 config({ path: path.join(root, ".env.local"), override: true });
+config({ path: path.join(root, ".env.channel"), override: true });
 
-const n8nWebhook = process.env.N8N_WEBHOOK_URL ?? "http://localhost:5680/webhook/exeq-nfse-whatsapp";
+const n8nWebhookBase = (process.env.N8N_WEBHOOK_URL ?? "http://localhost:5680").replace(/\/$/, "");
+const n8nWebhook = n8nWebhookBase.includes("/webhook/")
+  ? n8nWebhookBase
+  : `${n8nWebhookBase}/webhook/exeq-nfse-whatsapp`;
 const apiBase = homologConfig.apiBase;
 const email = homologConfig.email;
 const password = homologConfig.password;
 const messageId = `smoke-s1-04-${Date.now()}`;
-const phone = process.env.CHANNEL_TEST_PHONE ?? "+5511973305448";
+/** Remetente simulado (cliente beta) — não usar CHANNEL_PAIRED_PHONE (linha Evolution). */
+const phone =
+  process.env.CHANNEL_E2E_PHONE ??
+  process.env.CHANNEL_TEST_PHONE ??
+  "+5511973857162";
 const phoneDigits = phone.replace(/\D/g, "");
 
 const evolutionPayload = {
@@ -59,7 +67,21 @@ async function main() {
     process.exit(1);
   }
 
-  await sleep(3000);
+  let hookBody = {};
+  try {
+    hookBody = await hookRes.json();
+  } catch {
+    hookBody = {};
+  }
+  const debounceSec =
+    Number(hookBody.debounce_seconds) ||
+    Number(process.env.CHANNEL_DEBOUNCE_SECONDS) ||
+    (hookBody.buffered === true ? 40 : 3);
+  console.log(
+    `   n8n/core: ok=${hookBody.ok ?? "?"} status=${hookBody.status ?? "?"} debounce=${debounceSec}s`,
+  );
+
+  await sleep((debounceSec + 6) * 1000);
 
   const login = await fetch(`${apiBase}/v1/auth/login`, {
     method: "POST",
@@ -73,17 +95,35 @@ async function main() {
   }
   const adminH = { authorization: `Bearer ${loginBody.access_token}` };
 
-  const sessions = await (
-    await fetch(`${apiBase}/v1/ops/channel/sessions?limit=20`, { headers: adminH })
-  ).json();
+  let match = null;
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    const sessions = await (
+      await fetch(`${apiBase}/v1/ops/channel/sessions?limit=30`, { headers: adminH })
+    ).json();
 
-  const match = sessions.items?.find(
-    (s) => s.idempotency_key === `wa-${messageId}` || s.phone_e164 === phone,
-  );
+    const now = Date.now();
+    const recentByPhone = sessions.items?.find((s) => {
+      if (s.phone_e164 !== phone) return false;
+      const created = Date.parse(s.created_at);
+      const updated = Date.parse(s.updated_at ?? s.created_at);
+      const ts = Math.max(
+        Number.isFinite(created) ? created : 0,
+        Number.isFinite(updated) ? updated : 0,
+      );
+      return ts > 0 && now - ts < 180_000;
+    });
+    match =
+      recentByPhone ??
+      sessions.items?.find((s) => s.idempotency_key === `wa-${messageId}`) ??
+      sessions.items?.find((s) => s.phone_e164 === phone);
+
+    if (match?.id) break;
+    if (attempt < 8) await sleep(2000);
+  }
 
   if (!match?.id) {
     console.error("FALHA — sessão não encontrada em /v1/ops/channel/sessions");
-    console.error("  idempotency_key esperada: wa-" + messageId);
+    console.error(`  phone: ${phone} (V15 inbound usa idempotency wa-<digits>-<ts>, não wa-${messageId})`);
     process.exit(1);
   }
 

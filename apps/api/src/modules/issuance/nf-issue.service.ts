@@ -141,10 +141,10 @@ export async function transitionNfIssue(
   await appendNfIssueEvent(db, tenantId, issueId, current.status, toStatus, actor, metadata);
 
   if (isTerminalNfIssueStatus(toStatus)) {
-    const { maybeEnqueueChannelNotification } = await import(
-      "../channel/confirm-channel-session.use-case.js"
+    const { onNfIssueTerminalForChannel } = await import(
+      "../channel/channel-post-terminal.service.js"
     );
-    await maybeEnqueueChannelNotification(db, tenantId, issueId, toStatus);
+    await onNfIssueTerminalForChannel(db, tenantId, issueId, toStatus);
   }
 
   return row!;
@@ -208,10 +208,14 @@ export async function getNfIssueDetail(db: Sql, tenantId: string, issueId: strin
     ORDER BY occurred_at ASC, id ASC
   `;
 
+  const { listNfArtifacts } = await import("./nf-artifact.service.js");
+  const artifacts = await listNfArtifacts(db, tenantId, issueId);
+
   return {
     ...issue,
     amount_cents: Number(issue.amount_cents),
     events,
+    artifacts,
   };
 }
 

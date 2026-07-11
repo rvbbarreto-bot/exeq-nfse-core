@@ -46,7 +46,7 @@ export function appendTaxPreviewToConfirmation(
   summary: ChannelTaxPreviewSummary,
 ): string {
   const suffix = buildChannelTaxPreviewSuffix(summary);
-  const confirmLine = "Se estiver tudo certo, responda CONFIRMAR.";
+  const confirmLine = "Se estiver tudo certo, responda *CONFIRMAR* ou *CONFIRMADO*.";
   if (confirmationReply.includes(confirmLine)) {
     return confirmationReply.replace(confirmLine, `${suffix}\n\n${confirmLine}`);
   }

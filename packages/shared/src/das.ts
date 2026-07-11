@@ -86,3 +86,26 @@ export const emitDasGuiaSchema = z
   });
 
 export type EmitDasGuiaInput = z.infer<typeof emitDasGuiaSchema>;
+
+export const guiaPagamentoMeioSchema = z.enum(["pix", "boleto", "manual", "conciliacao"]);
+
+export const registerGuiaPagamentoSchema = z.object({
+  valor_pago: z.number().positive(),
+  data_pagamento: z.string().date(),
+  meio: guiaPagamentoMeioSchema.default("manual"),
+  comprovante_url: z.string().url().max(2048).optional(),
+});
+
+export type RegisterGuiaPagamentoInput = z.infer<typeof registerGuiaPagamentoSchema>;
+
+export const guiaPagamentoResponseSchema = z.object({
+  id: z.string().uuid(),
+  guia_fiscal_id: z.string().uuid(),
+  valor_pago: z.number(),
+  data_pagamento: z.string().date(),
+  meio: guiaPagamentoMeioSchema,
+  comprovante_url: z.string().nullable(),
+  created_at: z.string(),
+});
+
+export type GuiaPagamentoResponse = z.infer<typeof guiaPagamentoResponseSchema>;

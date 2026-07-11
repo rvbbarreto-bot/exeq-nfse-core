@@ -72,21 +72,16 @@ async function main() {
   console.log(`Cliente E2E: +${customerPhone}\n`);
 
   if (seed) {
-    console.log("0/5 — seed pending (cutover skip ack)");
-    const r = spawnSync(
-      process.execPath,
-      ["scripts/homolog-channel-cutover.mjs"],
-      {
-        cwd: root,
-        env: { ...process.env, CHANNEL_CUTOVER_SKIP_ACK: "true" },
-        encoding: "utf8",
-      },
-    );
+    console.log("0/5 — seed pending (smoke — sem emissão NFS-e)");
+    const r = spawnSync(process.execPath, ["scripts/homolog-channel-seed-pending-smoke.mjs"], {
+      cwd: root,
+      encoding: "utf8",
+    });
     if (r.status !== 0) {
       console.error(r.stdout || r.stderr);
-      fail("seed", "cutover falhou");
+      fail("seed", "seed pending smoke falhou");
     }
-    console.log((r.stdout || "").split("\n").filter((l) => l.trim()).slice(-4).join("\n"));
+    console.log((r.stdout || "").trim());
     console.log("");
   }
 
@@ -101,7 +96,39 @@ async function main() {
   console.log(`   HTTP ${pendingRes.status} items=${pendingBody.items?.length ?? "?"}`);
 
   console.log("2/5 — Expand Pending Items (substitui Split Notifications)");
-  const expanded = expandPendingItems(pendingBody);
+  let expanded = expandPendingItems(pendingBody);
+  if (!expanded.ok && seed) {
+    const login = await fetch(`${apiBase}/v1/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: homologConfig.email,
+        password: homologConfig.password,
+      }),
+    });
+    const loginBody = await login.json();
+    if (loginBody.access_token) {
+      const ops = await (
+        await fetch(`${apiBase}/v1/ops/channel/notifications?limit=10`, {
+          headers: { authorization: `Bearer ${loginBody.access_token}` },
+        })
+      ).json();
+      const recentSent = ops.items?.find((n) => {
+        if (n.status !== "sent" || n.event_type !== "nf.authorized") return false;
+        const phone = n.phone_e164?.replace(/\D/g, "") ?? "";
+        if (phone !== customerPhone) return false;
+        const sentAt = Date.parse(n.sent_at ?? n.created_at);
+        return Number.isFinite(sentAt) && Date.now() - sentAt < 180_000;
+      });
+      if (recentSent?.id) {
+        console.log(
+          `   fila pending vazia — fase 2 API já entregou (notif=${recentSent.id.slice(0, 8)}…)`,
+        );
+        console.log("\nOK — outbound smoke passou (entrega automática API → Evolution)\n");
+        return;
+      }
+    }
+  }
   if (!expanded.ok) {
     console.error(`\n   DIAGNÓSTICO: ${expanded.reason}`);
     console.error("\n   Correções:");

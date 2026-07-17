@@ -75,7 +75,7 @@ describe("validateValoresFields — excecoes QA", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.field).toBe("intermediary_amount_display");
-      expect(result.message).toMatch(/intermediario/i);
+      expect(result.message).toMatch(/intermedi[aá]rio/i);
     }
   });
 

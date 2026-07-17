@@ -26,7 +26,7 @@ export function useNFSeEmission() {
   const pollIssue = useCallback(
     async (issueId: string, attempt = 0): Promise<NfIssueDetail> => {
       const token = getToken();
-      if (!token) throw new Error("Sessao expirada.");
+      if (!token) throw new Error("Sessão expirada.");
 
       const detail = await api.getIssue(token, issueId);
       setIssue(detail);
@@ -52,7 +52,7 @@ export function useNFSeEmission() {
 
   const preview = useCallback(async (body: FiscalPreviewRequest) => {
     const token = getToken();
-    if (!token) throw new Error("Sessao expirada.");
+    if (!token) throw new Error("Sessão expirada.");
     setPhase("previewing");
     setError(null);
     try {
@@ -71,7 +71,7 @@ export function useNFSeEmission() {
     async (body: EmitNfseRequest) => {
       stopPolling();
       const token = getToken();
-      if (!token) throw new Error("Sessao expirada.");
+      if (!token) throw new Error("Sessão expirada.");
 
       setPhase("emitting");
       setError(null);

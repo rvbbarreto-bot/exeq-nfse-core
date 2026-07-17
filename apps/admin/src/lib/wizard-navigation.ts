@@ -8,7 +8,15 @@ export const WIZARD_TAB_LABELS: Record<WizardTabId, string> = {
   pessoas: "Pessoas",
   servico: "Serviço",
   valores: "Valores",
-  emitir: "Emitir NFS-e",
+  emitir: "Emitir",
+};
+
+/** Texto de apoio sob o rótulo — facilita orientação no stepper. */
+export const WIZARD_TAB_HINTS: Record<WizardTabId, string> = {
+  pessoas: "Emitente e tomador",
+  servico: "Local e tributação",
+  valores: "Valor e impostos",
+  emitir: "Revisar e enviar",
 };
 
 export type WizardTabVisualState = "pending" | "active" | "done" | "error";
@@ -38,17 +46,24 @@ export function tabIndex(tab: WizardTabId): number {
   return WIZARD_TAB_IDS.indexOf(tab);
 }
 
-export function isPessoasTabComplete(form: Pick<NFSeWizardForm, "provider_id" | "customer_id" | "service_id">): boolean {
-  return Boolean(form.provider_id && form.customer_id && form.service_id);
+export function isPessoasTabComplete(
+  form: Pick<NFSeWizardForm, "provider_id" | "customer_id">,
+): boolean {
+  return Boolean(form.provider_id && form.customer_id);
 }
 
 export function isServicoTabComplete(
-  form: Pick<NFSeWizardForm, "ibge_code" | "competence_date" | "description">,
+  form: Pick<
+    NFSeWizardForm,
+    "ibge_code" | "competence_date" | "description" | "service_id" | "servico"
+  >,
 ): boolean {
   return Boolean(
     form.ibge_code &&
       form.competence_date &&
-      form.description.trim().length >= 2,
+      form.description.trim().length >= 2 &&
+      form.servico.codigo_tributacao_nacional.trim() &&
+      form.service_id,
   );
 }
 
@@ -76,22 +91,20 @@ export function computeTabVisualStates(
   amountCents: number,
   options?: { emitirHasError?: boolean },
 ): Record<WizardTabId, WizardTabVisualState> {
-  const activeIdx = tabIndex(activeTab);
   const complete = {
     pessoas: isPessoasTabComplete(form),
     servico: isServicoTabComplete(form),
     valores: isValoresTabComplete(amountCents),
-    emitir: false,
+    emitir: false as boolean,
   };
 
   const states = {} as Record<WizardTabId, WizardTabVisualState>;
   for (const id of WIZARD_TAB_IDS) {
-    const idx = tabIndex(id);
     if (id === activeTab) {
       states[id] = "active";
     } else if (id === "emitir" && options?.emitirHasError) {
       states[id] = "error";
-    } else if (idx < activeIdx || complete[id]) {
+    } else if (complete[id]) {
       states[id] = "done";
     } else {
       states[id] = "pending";

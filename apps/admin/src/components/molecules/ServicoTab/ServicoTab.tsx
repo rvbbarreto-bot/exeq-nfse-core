@@ -1,12 +1,24 @@
+import { useCallback, useMemo } from "react";
 import type { SelectOption } from "../SelectField/SelectField.js";
 import { Input } from "../../atoms/Input/Input.js";
+import { api } from "../../../api/client.js";
+import { getToken } from "../../../lib/auth.js";
 import { normalizeIbgeInput } from "../../../lib/servico-form.js";
 import type { ServicoFormFields } from "../../../lib/servico-form.js";
+import {
+  formatNationalServiceLabel,
+  formatNationalServiceSupportText,
+  formatNbsLabel,
+  resolveServiceIdFromNationalCode,
+  type NationalNbsOption,
+  type NationalServiceOption,
+} from "../../../lib/national-catalog-ui.js";
 import { SelectField } from "../SelectField/SelectField.js";
+import { CatalogAutocomplete } from "../CatalogAutocomplete/CatalogAutocomplete.js";
 
 const COUNTRY_OPTIONS: SelectOption[] = [
   { value: "BR", label: "Brasil" },
-  { value: "EX", label: "Exterior (nao suportado no piloto)" },
+  { value: "EX", label: "Exterior (não suportado no piloto)" },
 ];
 
 export type ServicoTabProps = {
@@ -14,7 +26,8 @@ export type ServicoTabProps = {
   ibgeCode: string;
   competenceDate: string;
   description: string;
-  selectedServiceLabel?: string;
+  /** Serviços do tenant — usados para vincular CTN → service_id na emissão. */
+  tenantServices: Array<{ id: string; service_code: string }>;
   fields: ServicoFormFields;
   onPatchCore: (patch: {
     ibge_code?: string;
@@ -22,6 +35,7 @@ export type ServicoTabProps = {
     description?: string;
   }) => void;
   onPatchDetails: (patch: Partial<ServicoFormFields>) => void;
+  onResolvedServiceId: (serviceId: string) => void;
 };
 
 export function ServicoTab({
@@ -29,20 +43,77 @@ export function ServicoTab({
   ibgeCode,
   competenceDate,
   description,
-  selectedServiceLabel,
+  tenantServices,
   fields,
   onPatchCore,
   onPatchDetails,
+  onResolvedServiceId,
 }: ServicoTabProps) {
+  const ctnSelectedLabel = useMemo(() => {
+    if (!fields.codigo_tributacao_nacional) return "";
+    if (fields.codigo_tributacao_nacional_descricao) {
+      return formatNationalServiceLabel({
+        codigo: fields.codigo_tributacao_nacional,
+        descricao: fields.codigo_tributacao_nacional_descricao,
+      });
+    }
+    return fields.codigo_tributacao_nacional;
+  }, [
+    fields.codigo_tributacao_nacional,
+    fields.codigo_tributacao_nacional_descricao,
+  ]);
+
+  const ctnHelper = useMemo(() => {
+    if (!fields.codigo_tributacao_nacional) return null;
+    if (!fields.codigo_tributacao_nacional_grupo && !fields.codigo_tributacao_nacional_subgrupo) {
+      return ctnSelectedLabel || null;
+    }
+    return formatNationalServiceSupportText({
+      grupo: fields.codigo_tributacao_nacional_grupo,
+      subgrupo: fields.codigo_tributacao_nacional_subgrupo,
+    });
+  }, [
+    ctnSelectedLabel,
+    fields.codigo_tributacao_nacional,
+    fields.codigo_tributacao_nacional_grupo,
+    fields.codigo_tributacao_nacional_subgrupo,
+  ]);
+
+  const nbsSelectedLabel = useMemo(() => {
+    if (!fields.nbs_code) return "";
+    if (fields.nbs_descricao) {
+      return formatNbsLabel({ codigo: fields.nbs_code, descricao: fields.nbs_descricao });
+    }
+    return fields.nbs_code;
+  }, [fields.nbs_code, fields.nbs_descricao]);
+
+  const fetchNationalServices = useCallback(async (q: string): Promise<NationalServiceOption[]> => {
+    const token = getToken();
+    if (!token) {
+      throw Object.assign(new Error("UNAUTHORIZED"), { status: 401 });
+    }
+    const res = await api.searchNationalServices(token, q, 20);
+    return res.items;
+  }, []);
+
+  const fetchNbs = useCallback(async (q: string): Promise<NationalNbsOption[]> => {
+    const token = getToken();
+    if (!token) {
+      throw Object.assign(new Error("UNAUTHORIZED"), { status: 401 });
+    }
+    const res = await api.searchNbs(token, q, 20);
+    return res.items;
+  }, []);
+
   return (
     <div className="space-y-6" data-testid="servico-tab">
       <section className="space-y-4">
         <h3 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">
-          Local da prestacao
+          Local da prestação
         </h3>
 
         <SelectField
-          label="Pais da prestacao"
+          label="País da prestação"
           options={COUNTRY_OPTIONS}
           placeholder=""
           value={fields.prestacao_country}
@@ -60,13 +131,13 @@ export function ServicoTab({
             role="status"
             data-testid="wizard-prestacao-exterior-warning"
           >
-            Prestacao no exterior ainda nao e suportada no piloto. Selecione Brasil para
+            Prestação no exterior ainda não é suportada no piloto. Selecione Brasil para
             continuar.
           </p>
         )}
 
         <SelectField
-          label="Municipio da prestacao (IBGE)"
+          label="Município da prestação (IBGE)"
           options={municipioOptions}
           placeholder=""
           value={ibgeCode}
@@ -75,7 +146,7 @@ export function ServicoTab({
         />
 
         <Input
-          label="Competencia"
+          label="Competência"
           type="date"
           value={competenceDate}
           onChange={(e) => onPatchCore({ competence_date: e.target.value })}
@@ -85,26 +156,56 @@ export function ServicoTab({
 
       <section className="space-y-4 border-t border-border pt-4">
         <h3 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">
-          Codigo de tributacao e descricao
+          Código de tributação e descrição
         </h3>
 
-        {selectedServiceLabel ? (
-          <dl
-            className="rounded-exeq border border-border bg-surface-secondary p-3 text-sm"
-            data-testid="wizard-service-readonly"
-          >
-            <dt className="text-text-secondary">Codigo de tributacao nacional</dt>
-            <dd>{selectedServiceLabel}</dd>
-          </dl>
-        ) : (
-          <p className="text-sm text-warning-text" data-testid="wizard-service-missing">
-            Selecione o servico na aba Pessoas antes de avancar.
-          </p>
-        )}
+        <CatalogAutocomplete<NationalServiceOption>
+          label="Código de Tributação Nacional"
+          value={fields.codigo_tributacao_nacional}
+          selectedLabel={ctnSelectedLabel}
+          placeholder="Buscar por código ou descrição (ex.: 01.07 ou suporte)"
+          data-testid="wizard-national-tax-code"
+          helperText={ctnHelper}
+          fetchItems={fetchNationalServices}
+          getOptionValue={(item) => item.codigo}
+          getOptionLabel={formatNationalServiceLabel}
+          onSelect={(item) => {
+            if (!item) {
+              onPatchDetails({
+                codigo_tributacao_nacional: "",
+                codigo_tributacao_nacional_descricao: "",
+                codigo_tributacao_nacional_grupo: "",
+                codigo_tributacao_nacional_subgrupo: "",
+              });
+              onResolvedServiceId("");
+              return;
+            }
+            onPatchDetails({
+              codigo_tributacao_nacional: item.codigo,
+              codigo_tributacao_nacional_descricao: item.descricao,
+              codigo_tributacao_nacional_grupo: item.grupo,
+              codigo_tributacao_nacional_subgrupo: item.subgrupo,
+            });
+            const resolved = resolveServiceIdFromNationalCode(item.codigo, tenantServices);
+            onResolvedServiceId(resolved ?? "");
+          }}
+        />
+
+        {fields.codigo_tributacao_nacional &&
+          !resolveServiceIdFromNationalCode(fields.codigo_tributacao_nacional, tenantServices) && (
+            <p
+              className="rounded-exeq border border-warning-border bg-warning-surface p-3 text-sm text-warning-text"
+              role="status"
+              data-testid="wizard-national-service-unmapped"
+            >
+              Não há serviço cadastrado no tenant para este código nacional. Cadastre o item
+              correspondente em Master Data (ex.: 1.07) para emitir.
+            </p>
+          )}
 
         <fieldset>
           <legend className="exeq-label">
-            Caso de imunidade / exportacao / nao incidencia
+            Caso de imunidade / exportação / não incidência
           </legend>
           <div className="flex flex-wrap gap-4">
             <label className="flex items-center gap-2 text-sm">
@@ -115,7 +216,7 @@ export function ServicoTab({
                 onChange={() => onPatchDetails({ service_tax_exception: false })}
                 data-testid="wizard-tax-exception-nao"
               />
-              Nao
+              Não
             </label>
             <label className="flex items-center gap-2 text-sm">
               <input
@@ -135,8 +236,8 @@ export function ServicoTab({
             className="text-sm text-text-secondary"
             data-testid="wizard-tax-exception-hint"
           >
-            Imunidade/exportacao/nao incidencia marcada. A tributacao municipal na aba
-            Valores deve refletir a operacao correspondente.
+            Imunidade/exportação/não incidência marcada. A tributação municipal na aba
+            Valores deve refletir a operação correspondente.
           </p>
         )}
 
@@ -152,14 +253,14 @@ export function ServicoTab({
             }
             data-testid="wizard-incidence-override"
           />
-          Informar municipio de incidencia do ISSQN diferente da prestacao
+          Informar município de incidência do ISSQN diferente da prestação
         </label>
 
         {fields.incidence_ibge_override ? (
           <Input
-            label="Municipio de incidencia (IBGE)"
+            label="Município de incidência (IBGE)"
             inputMode="numeric"
-            placeholder="7 digitos"
+            placeholder="7 dígitos"
             maxLength={7}
             value={fields.incidence_ibge_code}
             onChange={(e) =>
@@ -169,13 +270,13 @@ export function ServicoTab({
           />
         ) : (
           <p className="text-sm text-text-secondary" data-testid="wizard-incidence-default">
-            Incidencia ISSQN = municipio da prestacao ({ibgeCode || "—"}).
+            Incidência ISSQN = município da prestação ({ibgeCode || "—"}).
           </p>
         )}
 
         <div>
           <label className="exeq-label" htmlFor="wizard-service-description">
-            Descricao do servico
+            Descrição do serviço
           </label>
           <textarea
             id="wizard-service-description"
@@ -184,7 +285,7 @@ export function ServicoTab({
             value={description}
             onChange={(e) => onPatchCore({ description: e.target.value })}
             data-testid="wizard-description"
-            placeholder="Descreva o servico prestado (obrigatorio)"
+            placeholder="Descreva o serviço prestado (obrigatório)"
           />
           <p className="mt-1 text-xs text-text-secondary">
             {description.trim().length}/2000 caracteres
@@ -198,13 +299,22 @@ export function ServicoTab({
         </h3>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Input
+          <CatalogAutocomplete<NationalNbsOption>
             label="Item NBS"
-            placeholder="Ex.: 115013000"
-            maxLength={20}
             value={fields.nbs_code}
-            onChange={(e) => onPatchDetails({ nbs_code: e.target.value })}
+            selectedLabel={nbsSelectedLabel}
+            placeholder="Buscar NBS por código ou descrição"
             data-testid="wizard-nbs"
+            fetchItems={fetchNbs}
+            getOptionValue={(item) => item.codigo}
+            getOptionLabel={formatNbsLabel}
+            onSelect={(item) => {
+              if (!item) {
+                onPatchDetails({ nbs_code: "", nbs_descricao: "" });
+                return;
+              }
+              onPatchDetails({ nbs_code: item.codigo, nbs_descricao: item.descricao });
+            }}
           />
           <Input
             label="Nº pedido / OC / OS (B2B)"
@@ -214,7 +324,7 @@ export function ServicoTab({
             data-testid="wizard-purchase-order"
           />
           <Input
-            label="Nº doc. responsabilidade tecnica"
+            label="Nº doc. responsabilidade técnica"
             maxLength={120}
             value={fields.technical_responsibility_doc}
             onChange={(e) =>
@@ -226,7 +336,7 @@ export function ServicoTab({
 
         <div>
           <label className="exeq-label" htmlFor="wizard-reference-doc">
-            Documento de referencia
+            Documento de referência
           </label>
           <textarea
             id="wizard-reference-doc"
@@ -240,7 +350,7 @@ export function ServicoTab({
 
         <div>
           <label className="exeq-label" htmlFor="wizard-additional-info">
-            Informacoes complementares
+            Informações complementares
           </label>
           <textarea
             id="wizard-additional-info"

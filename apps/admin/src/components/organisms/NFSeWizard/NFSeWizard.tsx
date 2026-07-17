@@ -319,7 +319,7 @@ export function NFSeWizard() {
     const timer = setTimeout(() => {
       const parsed = emitNfseRequestSchema.safeParse(emitPayload);
       if (!parsed.success) {
-        setLivePreviewError(parsed.error.issues[0]?.message ?? "Dados incompletos para previa.");
+        setLivePreviewError(parsed.error.issues[0]?.message ?? "Dados incompletos para a prévia.");
         return;
       }
       const { idempotency_key: _id, ...previewBody } = parsed.data;
@@ -332,7 +332,7 @@ export function NFSeWizard() {
         .catch(() => {
           if (seq !== livePreviewSeq.current) return;
           setLivePreviewError(
-            "Previa fiscal indisponivel. Verifique catalogo publicado e dados da emissao.",
+            "Prévia fiscal indisponível. Verifique o catálogo publicado e os dados da emissão.",
           );
         });
     }, 500);
@@ -380,7 +380,7 @@ export function NFSeWizard() {
     }
     const parsed = emitNfseRequestSchema.safeParse(emitPayload);
     if (!parsed.success) {
-      toast.error(parsed.error.issues[0]?.message ?? "Preencha os campos obrigatorios.");
+      toast.error(parsed.error.issues[0]?.message ?? "Preencha os campos obrigatórios.");
       return;
     }
     const { idempotency_key: _id, ...previewBody } = parsed.data;
@@ -389,24 +389,26 @@ export function NFSeWizard() {
       setPreview(res);
       setActiveTab("emitir");
     } catch {
-      toast.error("Preview fiscal indisponivel. Verifique catalogo publicado e dados da emissao.");
+      toast.error(
+        "Prévia fiscal indisponível. Verifique o catálogo publicado e os dados da emissão.",
+      );
     }
   }
 
   async function handleEmit() {
     const parsed = emitNfseRequestSchema.safeParse({ ...emitPayload, idempotency_key: newIdempotencyKey() });
     if (!parsed.success) {
-      toast.error(parsed.error.issues[0]?.message ?? "Dados invalidos para emissao.");
+      toast.error(parsed.error.issues[0]?.message ?? "Dados inválidos para emissão.");
       return;
     }
     setActiveTab("emitir");
     try {
       const detail = await emit(parsed.data);
       await clearNfseDraft();
-      toast.success("Emissao concluida.");
+      toast.success("Emissão concluída.");
       navigate(`/issues/${detail.id}`);
     } catch {
-      toast.error("Falha na emissao.");
+      toast.error("Falha na emissão.");
     }
   }
 
@@ -432,25 +434,23 @@ export function NFSeWizard() {
 
       {loadingMaster && (
         <p className="flex items-center gap-2 text-sm text-text-secondary">
-          <Spinner size="sm" /> Carregando cadastros...
+          <Spinner size="sm" /> Carregando cadastros…
         </p>
       )}
 
       {activeTab === "pessoas" && !loadingMaster && (
         <Card
-          title="Pessoas — emitente, tomador e intermediario"
+          title="Pessoas — emitente, tomador e intermediário"
           data-testid="wizard-panel-pessoas"
         >
           <PessoasTab
             providerOptions={providerOptions}
             customerOptions={customerOptions}
-            serviceOptions={serviceOptions}
             selectedProvider={(providersQuery.data?.items ?? []).find(
               (p) => p.id === form.provider_id,
             )}
             providerId={form.provider_id}
             customerId={form.customer_id}
-            serviceId={form.service_id}
             ibgeCode={form.ibge_code}
             municipioLabel={municipioLabel(form.ibge_code)}
             tomadorAddress={form.tomador}
@@ -458,7 +458,6 @@ export function NFSeWizard() {
             intermediario={form.intermediario}
             onSelectProvider={(id) => patchForm({ provider_id: id })}
             onSelectCustomer={(id) => patchForm({ customer_id: id })}
-            onSelectService={(id) => patchForm({ service_id: id })}
             onPatchTomadorAddress={patchTomador}
             onPatchTomadorPerson={patchTomadorPerson}
             onPatchIntermediario={patchIntermediario}
@@ -488,7 +487,7 @@ export function NFSeWizard() {
       )}
 
       {activeTab === "servico" && (
-        <Card title="Servico — local, tributacao e descricao" data-testid="wizard-panel-servico">
+        <Card title="Serviço — local, tributação e descrição" data-testid="wizard-panel-servico">
           <ServicoTab
             municipioOptions={PILOT_MUNICIPIOS.map((m) => ({
               value: m.ibge_code,
@@ -497,12 +496,14 @@ export function NFSeWizard() {
             ibgeCode={form.ibge_code}
             competenceDate={form.competence_date}
             description={form.description}
-            selectedServiceLabel={
-              serviceOptions.find((s) => s.value === form.service_id)?.label
-            }
+            tenantServices={(servicesQuery.data?.items ?? []).map((s) => ({
+              id: s.id,
+              service_code: s.service_code,
+            }))}
             fields={form.servico}
             onPatchCore={(patch) => patchForm(patch)}
             onPatchDetails={patchServico}
+            onResolvedServiceId={(id) => patchForm({ service_id: id })}
           />
 
           {!servicoValidation.ok && (
@@ -532,7 +533,7 @@ export function NFSeWizard() {
       )}
 
       {activeTab === "valores" && (
-        <Card title="Valores e tributacao" data-testid="wizard-panel-valores">
+        <Card title="Valores e tributação" data-testid="wizard-panel-valores">
           <ValoresTab
             amountDisplay={form.amount_display}
             fiscalProfileName={form.fiscal_profile_name}
@@ -590,7 +591,11 @@ export function NFSeWizard() {
             customerLabel:
               customerOptions.find((c) => c.value === form.customer_id)?.label ?? "",
             serviceLabel:
-              serviceOptions.find((s) => s.value === form.service_id)?.label ?? "",
+              form.servico.codigo_tributacao_nacional
+                ? form.servico.codigo_tributacao_nacional_descricao
+                  ? `${form.servico.codigo_tributacao_nacional} - ${form.servico.codigo_tributacao_nacional_descricao}`
+                  : form.servico.codigo_tributacao_nacional
+                : serviceOptions.find((s) => s.value === form.service_id)?.label ?? "",
             municipioLabel: municipioLabel(form.ibge_code),
           }}
           preview={preview}

@@ -371,6 +371,25 @@ export const api = {
     return request<{ items: ServiceListItem[] }>("/v1/services", { token });
   },
 
+  searchNationalServices(token: string, q = "", limit = 20) {
+    const qs = new URLSearchParams();
+    if (q.trim()) qs.set("q", q.trim());
+    qs.set("limit", String(limit));
+    return request<{
+      items: Array<{ codigo: string; grupo: string; subgrupo: string; descricao: string }>;
+    }>(`/v1/catalog/national-services?${qs}`, { token });
+  },
+
+  searchNbs(token: string, q = "", limit = 20) {
+    const qs = new URLSearchParams();
+    if (q.trim()) qs.set("q", q.trim());
+    qs.set("limit", String(limit));
+    return request<{ items: Array<{ codigo: string; descricao: string }> }>(
+      `/v1/catalog/nbs?${qs}`,
+      { token },
+    );
+  },
+
   createService(
     token: string,
     body: { service_code: string; description: string; lc116_item?: string },

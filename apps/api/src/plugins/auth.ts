@@ -24,7 +24,7 @@ export async function authGuard(
   try {
     await request.jwtVerify();
   } catch {
-    reply.code(401).send({ error: "UNAUTHORIZED", message: "Token invalido ou ausente" });
+    return reply.code(401).send({ error: "UNAUTHORIZED", message: "Token invalido ou ausente" });
   }
 }
 

@@ -56,7 +56,7 @@ export function IssueDetailPage() {
       qc.invalidateQueries({ queryKey: ["issues"] });
       qc.invalidateQueries({ queryKey: ["issue-stats"] });
     },
-    onError: () => setActionMsg("Nao foi possivel cancelar a NFS-e."),
+    onError: () => setActionMsg("Não foi possível cancelar a NFS-e."),
   });
 
   const syncArtifactsMutation = useMutation({
@@ -65,7 +65,7 @@ export function IssueDetailPage() {
       setArtifactMsg(
         res.stored.length
           ? `Arquivos sincronizados: ${res.stored.join(", ")}`
-          : "Nenhum arquivo novo (ja sincronizados).",
+          : "Nenhum arquivo novo (já sincronizados).",
       );
       qc.invalidateQueries({ queryKey: ["issue", id] });
     },
@@ -75,10 +75,10 @@ export function IssueDetailPage() {
   const reprocessMutation = useMutation({
     mutationFn: () => api.reprocessIssue(token, id!),
     onSuccess: () => {
-      setActionMsg("Emissao reenfileirada para reprocessamento.");
+      setActionMsg("Emissão reenfileirada para reprocessamento.");
       qc.invalidateQueries({ queryKey: ["issue", id] });
     },
-    onError: () => setActionMsg("Reprocessamento nao permitido neste status."),
+    onError: () => setActionMsg("Reprocessamento não permitido neste status."),
   });
 
   const createChargeMutation = useMutation({
@@ -144,15 +144,15 @@ export function IssueDetailPage() {
     <AppShell>
       <main className="page" data-testid="page-issue-detail">
         <p>
-          <Link to="/issues">← Voltar para emissoes</Link>
+          <Link to="/issues">← Voltar para emissões</Link>
         </p>
         {issueQuery.isLoading && <p>Carregando...</p>}
-        {issueQuery.error && <p className="error">Emissao nao encontrada</p>}
+        {issueQuery.error && <p className="error">Emissão não encontrada</p>}
 
         {issue && (
           <>
             <div className="row">
-              <h1>Emissao NFS-e</h1>
+              <h1>Emissão NFS-e</h1>
               <span className={`pill ${issueStatusClass(issue.status)}`}>
                 {formatIssueStatus(issue.status)}
               </span>
@@ -171,7 +171,7 @@ export function IssueDetailPage() {
                     <dd data-testid="issue-municipio">{formatMunicipio(issue.ibge_code)}</dd>
                   </div>
                   <div>
-                    <dt>Competencia</dt>
+                    <dt>Competência</dt>
                     <dd>{issue.competence_date}</dd>
                   </div>
                   <div>
@@ -194,7 +194,7 @@ export function IssueDetailPage() {
               </article>
 
               <article className="card">
-                <h2>Acoes</h2>
+                <h2>Ações</h2>
                 {canCancelIssue(issue.status) && (
                   <div className="action-block">
                     <label>
@@ -220,11 +220,11 @@ export function IssueDetailPage() {
                     disabled={reprocessMutation.isPending}
                     onClick={() => reprocessMutation.mutate()}
                   >
-                    Reprocessar emissao
+                    Reprocessar emissão
                   </button>
                 )}
                 {!canCancelIssue(issue.status) && !canReprocessIssue(issue.status) && (
-                  <p className="muted">Nenhuma acao disponivel para este status.</p>
+                  <p className="muted">Nenhuma ação disponível para este status.</p>
                 )}
                 {actionMsg && <p className="ok">{actionMsg}</p>}
               </article>
@@ -234,7 +234,7 @@ export function IssueDetailPage() {
               <section className="card" data-testid="issue-artifacts">
                 <h2>Documentos (PDF / XML)</h2>
                 <p className="muted">
-                  Sincronize com a Focus e baixe os artefatos autorizados desta emissao.
+                  Sincronize com a Focus e baixe os artefatos autorizados desta emissão.
                 </p>
                 <div className="row" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
                   <button

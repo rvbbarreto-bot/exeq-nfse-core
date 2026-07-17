@@ -65,7 +65,7 @@ export function DasGuiaDetailPage() {
         err.body !== null &&
         "message" in err.body
           ? String((err.body as { message: string }).message)
-          : "Nao foi possivel registrar o pagamento.";
+          : "Não foi possível registrar o pagamento.";
       setPayError(message);
     },
   });
@@ -79,7 +79,7 @@ export function DasGuiaDetailPage() {
       setCopyMsg(`${label} copiado.`);
       setTimeout(() => setCopyMsg(null), 2500);
     } catch {
-      setCopyMsg(`Nao foi possivel copiar ${label.toLowerCase()}.`);
+      setCopyMsg(`Não foi possível copiar ${label.toLowerCase()}.`);
     }
   }
 
@@ -89,7 +89,7 @@ export function DasGuiaDetailPage() {
     try {
       await api.downloadDasGuiaPdf(token, id, `guia-${guia.tipo_guia.toLowerCase()}-${guia.competencia}.pdf`);
     } catch {
-      setCopyMsg("PDF indisponivel.");
+      setCopyMsg("PDF indisponível.");
     } finally {
       setDownloading(false);
     }
@@ -117,7 +117,7 @@ export function DasGuiaDetailPage() {
           <Link to="/das/guias">← Voltar para guias</Link>
         </p>
         {guiaQuery.isLoading && <p>Carregando…</p>}
-        {guiaQuery.error && <p className="error">Guia nao encontrada.</p>}
+        {guiaQuery.error && <p className="error">Guia não encontrada.</p>}
         {copyMsg ? <p className="ok">{copyMsg}</p> : null}
 
         {guia ? (
@@ -178,7 +178,7 @@ export function DasGuiaDetailPage() {
                     <dd>{guia.compliance_motivo ?? "—"}</dd>
                   </div>
                   <div>
-                    <dt>Versao</dt>
+                    <dt>Versão</dt>
                     <dd>{guia.versao_atual}</dd>
                   </div>
                 </dl>

@@ -58,21 +58,20 @@ describe("resolveActiveTab", () => {
 });
 
 describe("tab completion", () => {
-  it("pessoas exige prestador, tomador e servico", () => {
+  it("pessoas exige prestador e tomador (servico via CTN na aba Servico)", () => {
     const form = baseForm();
     expect(isPessoasTabComplete(form)).toBe(false);
     form.provider_id = "p";
     form.customer_id = "c";
-    form.service_id = "s";
     expect(isPessoasTabComplete(form)).toBe(true);
   });
 
-  it("servico exige ibge, competencia e descricao", () => {
+  it("servico exige CTN, service_id, ibge, competencia e descricao", () => {
     const form = baseForm();
-    expect(isServicoTabComplete(form)).toBe(true);
-    form.competence_date = "";
     expect(isServicoTabComplete(form)).toBe(false);
-    form.competence_date = "2026-07-01";
+    form.service_id = "s";
+    form.servico = { ...form.servico, codigo_tributacao_nacional: "01.07.01" };
+    expect(isServicoTabComplete(form)).toBe(true);
     form.description = " ";
     expect(isServicoTabComplete(form)).toBe(false);
   });
@@ -89,7 +88,6 @@ describe("isTabReachable", () => {
     expect(isTabReachable("servico", form, 0)).toBe(false);
     form.provider_id = "p";
     form.customer_id = "c";
-    form.service_id = "s";
     expect(isTabReachable("servico", form, 0)).toBe(true);
   });
 
@@ -99,6 +97,7 @@ describe("isTabReachable", () => {
       provider_id: "p",
       customer_id: "c",
       service_id: "s",
+      servico: { ...defaultServicoFormFields(), codigo_tributacao_nacional: "01.07.01" },
     };
     expect(isTabReachable("emitir", form, 0)).toBe(false);
     expect(isTabReachable("emitir", form, 100)).toBe(true);
@@ -111,7 +110,6 @@ describe("computeTabVisualStates", () => {
       ...baseForm(),
       provider_id: "p",
       customer_id: "c",
-      service_id: "s",
     };
     const states = computeTabVisualStates("servico", form, 0);
     expect(states.pessoas).toBe("done");

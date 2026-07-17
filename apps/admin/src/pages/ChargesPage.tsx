@@ -74,8 +74,8 @@ export function ChargesPage() {
     <AppShell>
       <PortalPage testId="page-charges">
         <PortalPageHeader
-          title="Cobrancas"
-          description="Gateway de cobranca — status, correlation ID e exportacao CSV."
+          title="Cobranças"
+          description="Gateway de cobrança — status, correlation ID e exportação CSV."
         />
 
         <section className="dash-panel filters">
@@ -122,7 +122,7 @@ export function ChargesPage() {
         {chargesQuery.isLoading && <p>Carregando cobranças...</p>}
         {chargesQuery.error && <p className="error">Erro ao listar cobranças</p>}
 
-        <ResponsiveTable caption="Cobrancas" label="Tabela de cobrancas">
+        <ResponsiveTable caption="Cobranças" label="Tabela de cobranças">
         <table className="table">
           <thead>
             <tr>

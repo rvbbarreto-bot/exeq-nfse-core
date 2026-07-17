@@ -28,7 +28,7 @@ export function BackfillSnapshotsPage() {
         setError(String((err.body as { message: string }).message));
         return;
       }
-      setError("Nao foi possivel executar o backfill.");
+      setError("Não foi possível executar o backfill.");
     },
   });
 
@@ -44,7 +44,7 @@ export function BackfillSnapshotsPage() {
       <PortalPage testId="page-fiscal-backfill">
         <PortalPageHeader
           title="Backfill tax snapshot"
-          description="Preenche snapshots fiscais para emissoes autorizadas sem tax_snapshot_id (RFC-0020)."
+          description="Preenche snapshots fiscais para emissões autorizadas sem tax_snapshot_id (RFC-0020)."
         />
 
         {!allowed ? (

@@ -52,25 +52,25 @@ export function MasterDataPage() {
   const createService = useMutation({
     mutationFn: (body: Parameters<typeof api.createService>[1]) => api.createService(token, body),
     onSuccess: () => {
-      setMessage("Servico criado.");
+      setMessage("Serviço criado.");
       setError(null);
       void qc.invalidateQueries({ queryKey: ["services"] });
     },
-    onError: () => setError("Falha ao criar servico."),
+    onError: () => setError("Falha ao criar serviço."),
   });
 
   return (
     <AppShell>
       <main className="page" data-testid="page-master-data">
         <h1>Cadastros</h1>
-        <p className="muted">Prestadores, tomadores e servicos para emissao NFS-e e canal WhatsApp.</p>
+        <p className="muted">Prestadores, tomadores e serviços para emissão NFS-e e canal WhatsApp.</p>
 
         <div className="tabs" role="tablist">
           {(
             [
               ["providers", "Prestadores"],
               ["customers", "Tomadores"],
-              ["services", "Servicos"],
+              ["services", "Serviços"],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -112,10 +112,10 @@ export function MasterDataPage() {
             >
               <label>
                 CNPJ
-                <input name="document" required pattern="\d{14}" placeholder="14 digitos" />
+                <input name="document" required pattern="\d{14}" placeholder="14 dígitos" />
               </label>
               <label>
-                Razao social
+                Razão social
                 <input name="legal_name" required minLength={2} />
               </label>
               <label>
@@ -167,7 +167,7 @@ export function MasterDataPage() {
             >
               <label>
                 CPF/CNPJ
-                <input name="document" required placeholder="11 ou 14 digitos" />
+                <input name="document" required placeholder="11 ou 14 dígitos" />
               </label>
               <label>
                 Nome
@@ -204,7 +204,7 @@ export function MasterDataPage() {
 
         {tab === "services" ? (
           <section className="card">
-            <h2>Novo servico</h2>
+            <h2>Novo serviço</h2>
             <form
               className="grid filter-grid"
               onSubmit={(e) => {
@@ -219,15 +219,15 @@ export function MasterDataPage() {
               }}
             >
               <label>
-                Codigo
+                Código
                 <input name="service_code" required placeholder="1.01" />
               </label>
               <label>
-                Descricao
+                Descrição
                 <input name="description" required minLength={2} />
               </label>
               <button type="submit" className="btn-primary" disabled={createService.isPending}>
-                Criar servico
+                Criar serviço
               </button>
             </form>
             <h3>Lista</h3>
@@ -235,8 +235,8 @@ export function MasterDataPage() {
             <table>
               <thead>
                 <tr>
-                  <th>Codigo</th>
-                  <th>Descricao</th>
+                  <th>Código</th>
+                  <th>Descrição</th>
                 </tr>
               </thead>
               <tbody>

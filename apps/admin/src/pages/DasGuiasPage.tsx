@@ -93,7 +93,7 @@ export function DasGuiasPage() {
         err.body !== null &&
         "message" in err.body
           ? String((err.body as { message: string }).message)
-          : "Nao foi possivel emitir a guia.";
+          : "Não foi possível emitir a guia.";
       setEmitError(message);
     },
   });
@@ -136,11 +136,11 @@ export function DasGuiasPage() {
       <PortalPage testId="page-das-guias">
         <PortalPageHeader
           title="Guias DAS / DARF"
-          description="Emissao via gateway Receita (mock ou HTTP) e consulta de guias por competencia."
+          description="Emissão via gateway Receita (mock ou HTTP) e consulta de guias por competência."
           actions={
             canEmitDasGuia() ? (
               <button type="button" className="btn-portal-primary" onClick={() => setEmitOpen((v) => !v)}>
-                {emitOpen ? "Fechar emissao" : "Emitir guia"}
+                {emitOpen ? "Fechar emissão" : "Emitir guia"}
               </button>
             ) : null
           }
@@ -173,7 +173,7 @@ export function DasGuiasPage() {
                 </select>
               </label>
               <label>
-                Competencia
+                Competência
                 <input
                   type="month"
                   value={emitCompetencia}
@@ -184,7 +184,7 @@ export function DasGuiasPage() {
               {emitTipo === "DARF" ? (
                 <>
                   <label>
-                    Codigo receita
+                    Código da receita
                     <input
                       type="text"
                       value={emitCodigoReceita}
@@ -194,7 +194,7 @@ export function DasGuiasPage() {
                     />
                   </label>
                   <label>
-                    Periodo apuracao
+                    Período de apuração
                     <input
                       type="date"
                       value={emitPeriodoApuracao}
@@ -237,7 +237,7 @@ export function DasGuiasPage() {
               </select>
             </label>
             <label>
-              Competencia
+              Competência
               <input type="month" value={competencia} onChange={(e) => setCompetencia(e.target.value)} />
             </label>
             <label>
@@ -265,7 +265,7 @@ export function DasGuiasPage() {
           <table className="table">
             <thead>
               <tr>
-                <th>Competencia</th>
+                <th>Competência</th>
                 <th>Tipo</th>
                 <th>Status</th>
                 <th>Valor total</th>

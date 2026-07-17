@@ -101,6 +101,14 @@ export function buildServicoSummaryLines(
     },
   ];
 
+  if (form.servico.codigo_tributacao_nacional.trim()) {
+    const ctn = form.servico.codigo_tributacao_nacional.trim();
+    const desc = form.servico.codigo_tributacao_nacional_descricao.trim();
+    lines.push({
+      label: "Código Tributação Nacional",
+      value: desc ? `${ctn} - ${desc}` : ctn,
+    });
+  }
   if (form.servico.nbs_code.trim()) {
     lines.push({ label: "NBS", value: form.servico.nbs_code.trim() });
   }
@@ -217,7 +225,7 @@ export function EmitirTab({
     return (
       <Card data-testid="wizard-panel-emitir">
         <p className="text-sm text-text-secondary">
-          Gere a previa fiscal na aba Valores para revisar e emitir a NFS-e.
+          Gere a prévia fiscal na aba Valores para revisar e emitir a NFS-e.
         </p>
         <div className="mt-4 flex gap-2">
           <Button
@@ -242,7 +250,7 @@ export function EmitirTab({
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-lg font-semibold">Emitir NFS-e</h2>
         <Badge variant={preview.ready_to_emit ? "success" : "warning"}>
-          {preview.ready_to_emit ? "Pronto para emitir" : "Pendencias"}
+          {preview.ready_to_emit ? "Pronto para emitir" : "Pendências"}
         </Badge>
         <Badge variant="info">{preview.engine}</Badge>
       </div>
@@ -353,12 +361,12 @@ export function EmitirTab({
       {(phase === "emitting" || phase === "polling") && (
         <div className="flex items-center gap-2 text-sm text-text-secondary">
           <Spinner size="sm" />
-          {phase === "emitting" ? "Enviando para fila..." : "Aguardando autorizacao..."}
+          {phase === "emitting" ? "Enviando para a fila..." : "Aguardando autorização..."}
         </div>
       )}
 
       {phase === "done" && issueStatus && (
-        <p className="text-sm text-success-text">Emissao {issueStatus}. Redirecionando...</p>
+        <p className="text-sm text-success-text">Emissão {issueStatus}. Redirecionando...</p>
       )}
 
       {phase === "error" && error && (
@@ -372,7 +380,7 @@ export function EmitirTab({
           className="rounded-exeq border border-warning-border bg-warning-surface p-3 text-sm text-warning-text"
           data-testid="wizard-emitir-blocked"
         >
-          A previa fiscal indica pendencias. Corrija os dados nas abas anteriores antes de
+          A prévia fiscal indica pendências. Corrija os dados nas abas anteriores antes de
           emitir.
         </p>
       )}

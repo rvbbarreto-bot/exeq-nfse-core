@@ -17,7 +17,7 @@ export function canPublishCatalog(
   ruleCount: number,
 ): { ok: boolean; reasons: string[] } {
   const reasons: string[] = [];
-  if (ruleCount === 0) reasons.push("Catalogo sem regras");
+  if (ruleCount === 0) reasons.push("Catálogo sem regras");
   for (const [key, label] of Object.entries(GATE_LABELS)) {
     if (!checklist[key as keyof PublishChecklist]) reasons.push(label);
   }
@@ -28,7 +28,7 @@ export function formatCatalogStatus(status: string): string {
   const map: Record<string, string> = {
     draft: "Rascunho",
     published: "Publicado",
-    superseded: "Substituido",
+    superseded: "Substituído",
   };
   return map[status] ?? status;
 }

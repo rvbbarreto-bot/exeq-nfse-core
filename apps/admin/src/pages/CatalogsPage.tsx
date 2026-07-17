@@ -23,17 +23,17 @@ export function CatalogsPage() {
     <AppShell>
       <main className="page">
         <div className="row">
-          <h1>Catalogos fiscais</h1>
+          <h1>Catálogos fiscais</h1>
           <button type="button" onClick={() => createDraft.mutate()} disabled={createDraft.isPending}>
             Novo rascunho
           </button>
         </div>
         {isLoading && <p>Carregando...</p>}
-        {error && <p className="error">Erro ao carregar catalogos</p>}
+        {error && <p className="error">Erro ao carregar catálogos</p>}
         <table className="table">
           <thead>
             <tr>
-              <th>Versao</th>
+              <th>Versão</th>
               <th>Status</th>
               <th>Criado em</th>
               <th></th>

@@ -12,7 +12,7 @@ import {
   FILTER_STATUS_OPTIONS,
   formatAmountCents,
   formatIssueStatus,
-  formatMunicipio,
+  formatMunicípio,
   issueStatusClass,
   PILOT_MUNICIPIOS,
 } from "../lib/issue-ui.js";
@@ -102,12 +102,12 @@ export function IssuesPage() {
     <AppShell>
       <PortalPage testId="page-issues">
         <PortalPageHeader
-          title="Emissoes NFS-e"
-          description="Listagem paginada com filtros por status, municipio piloto e periodo."
+          title="Emissões NFS-e"
+          description="Listagem paginada com filtros por status, município piloto e período."
           actions={
             <Button asChild variant="primary" size="sm">
               <Link to="/issues/new" data-testid="issues-new-emission">
-                Nova emissao
+                Nova emissão
               </Link>
             </Button>
           }
@@ -126,7 +126,7 @@ export function IssuesPage() {
               </select>
             </label>
             <label>
-              Municipio
+              Município
               <select
                 data-testid="filter-municipio"
                 value={ibgeCode}
@@ -145,7 +145,7 @@ export function IssuesPage() {
               <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
             </label>
             <label>
-              Ate
+              Até
               <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
             </label>
             <label>
@@ -177,16 +177,16 @@ export function IssuesPage() {
           {exportError && <p className="error">{exportError}</p>}
         </section>
 
-        {issuesQuery.isLoading && <p>Carregando emissoes...</p>}
-        {issuesQuery.error && <p className="error">Erro ao listar emissoes</p>}
+        {issuesQuery.isLoading && <p>Carregando emissões...</p>}
+        {issuesQuery.error && <p className="error">Erro ao listar emissões</p>}
 
-        <ResponsiveTable caption="Emissoes NFS-e" label="Tabela de emissoes">
+        <ResponsiveTable caption="Emissões NFS-e" label="Tabela de emissões">
         <table className="table">
           <thead>
             <tr>
               <th>Status</th>
-              <th>Municipio</th>
-              <th>Competencia</th>
+              <th>Município</th>
+              <th>Competência</th>
               <th>Valor</th>
               <th>Focus ref</th>
               <th>Criada em</th>
@@ -201,7 +201,7 @@ export function IssuesPage() {
                     {formatIssueStatus(issue.status)}
                   </span>
                 </td>
-                <td>{formatMunicipio(issue.ibge_code)}</td>
+                <td>{formatMunicípio(issue.ibge_code)}</td>
                 <td>{issue.competence_date}</td>
                 <td>{formatAmountCents(issue.amount_cents)}</td>
                 <td className="mono muted">{issue.focus_ref ?? "—"}</td>
@@ -216,7 +216,7 @@ export function IssuesPage() {
         </ResponsiveTable>
 
         {!issuesQuery.isLoading && items.length === 0 && (
-          <p className="muted">Nenhuma emissao encontrada com os filtros atuais.</p>
+          <p className="muted">Nenhuma emissão encontrada com os filtros atuais.</p>
         )}
 
         {issuesQuery.hasNextPage && (

@@ -54,11 +54,9 @@ function LocationRadioGroup({
 export type PessoasTabProps = {
   providerOptions: SelectOption[];
   customerOptions: SelectOption[];
-  serviceOptions: SelectOption[];
   selectedProvider?: ProviderListItem;
   providerId: string;
   customerId: string;
-  serviceId: string;
   ibgeCode: string;
   municipioLabel: string;
   tomadorAddress: TomadorFormFields;
@@ -66,7 +64,6 @@ export type PessoasTabProps = {
   intermediario: IntermediarioFields;
   onSelectProvider: (id: string) => void;
   onSelectCustomer: (id: string) => void;
-  onSelectService: (id: string) => void;
   onPatchTomadorAddress: (patch: Partial<TomadorFormFields>) => void;
   onPatchTomadorPerson: (patch: Partial<TomadorPersonFields>) => void;
   onPatchIntermediario: (patch: Partial<IntermediarioFields>) => void;
@@ -75,11 +72,9 @@ export type PessoasTabProps = {
 export function PessoasTab({
   providerOptions,
   customerOptions,
-  serviceOptions,
   selectedProvider,
   providerId,
   customerId,
-  serviceId,
   ibgeCode,
   municipioLabel,
   tomadorAddress,
@@ -87,7 +82,6 @@ export function PessoasTab({
   intermediario,
   onSelectProvider,
   onSelectCustomer,
-  onSelectService,
   onPatchTomadorAddress,
   onPatchTomadorPerson,
   onPatchIntermediario,
@@ -119,31 +113,24 @@ export function PessoasTab({
               <dd>{formatCpfCnpj(selectedProvider.document)}</dd>
             </div>
             <div>
-              <dt className="text-text-secondary">Regime de apuracao</dt>
+              <dt className="text-text-secondary">Regime de apuração</dt>
               <dd>{selectedProvider.tax_regime}</dd>
             </div>
             <div>
-              <dt className="text-text-secondary">Inscricao municipal</dt>
+              <dt className="text-text-secondary">Inscrição municipal</dt>
               <dd>{selectedProvider.municipal_registration ?? "—"}</dd>
             </div>
           </dl>
         )}
-        <SelectField
-          label="Servico"
-          options={serviceOptions}
-          value={serviceId}
-          onChange={(e) => onSelectService(e.target.value)}
-          data-testid="wizard-service"
-        />
       </section>
 
       <section className="space-y-4 border-t border-border pt-4">
         <h3 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">
-          Tomador do servico
+          Tomador do serviço
         </h3>
 
         <LocationRadioGroup
-          legend="Onde o tomador esta localizado?"
+          legend="Onde o tomador está localizado?"
           name="tomador-location"
           value={tomadorLocation}
           onChange={(value) => onPatchTomadorPerson({ tomador_location: value })}
@@ -161,7 +148,7 @@ export function PessoasTab({
         {showTomadorAvulso && (
           <div className="space-y-4" data-testid="wizard-tomador-avulso">
             <p className="text-sm text-text-secondary">
-              Dados avulsos abaixo sobrescrevem o cadastro do cliente nesta emissao.
+              Dados avulsos abaixo sobrescrevem o cadastro do cliente nesta emissão.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Input
@@ -174,7 +161,7 @@ export function PessoasTab({
                 data-testid="wizard-tomador-document"
               />
               <Input
-                label="Nome / Razao social"
+                label="Nome / Razão social"
                 value={tomadorPerson.tomador_name}
                 onChange={(e) => onPatchTomadorPerson({ tomador_name: e.target.value })}
                 data-testid="wizard-tomador-name"
@@ -198,7 +185,7 @@ export function PessoasTab({
             {tomadorLocation === "exterior" && (
               <div className="grid gap-4 sm:grid-cols-2" data-testid="wizard-tomador-exterior">
                 <Input
-                  label="Pais"
+                  label="País"
                   value={tomadorPerson.tomador_country_name}
                   onChange={(e) =>
                     onPatchTomadorPerson({ tomador_country_name: e.target.value })
@@ -206,7 +193,7 @@ export function PessoasTab({
                   data-testid="wizard-tomador-country"
                 />
                 <Input
-                  label="Codigo do pais (opcional)"
+                  label="Código do país (opcional)"
                   placeholder="Ex.: US"
                   maxLength={8}
                   value={tomadorPerson.tomador_country_code}
@@ -232,11 +219,11 @@ export function PessoasTab({
 
       <section className="space-y-4 border-t border-border pt-4">
         <h3 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">
-          Intermediario (opcional)
+          Intermediário (opcional)
         </h3>
 
         <LocationRadioGroup
-          legend="Onde o intermediario esta localizado?"
+          legend="Onde o intermediário está localizado?"
           name="intermediario-location"
           value={intermediarioLocation}
           onChange={(value) => onPatchIntermediario({ intermediario_location: value })}
@@ -257,7 +244,7 @@ export function PessoasTab({
               data-testid="wizard-intermediario-document"
             />
             <Input
-              label="Nome / Razao social"
+              label="Nome / Razão social"
               value={intermediario.intermediario_name}
               onChange={(e) => onPatchIntermediario({ intermediario_name: e.target.value })}
               data-testid="wizard-intermediario-name"
@@ -278,7 +265,7 @@ export function PessoasTab({
             />
             {intermediarioLocation === "exterior" && (
               <Input
-                label="Pais"
+                label="País"
                 value={intermediario.intermediario_country_name}
                 onChange={(e) =>
                   onPatchIntermediario({ intermediario_country_name: e.target.value })

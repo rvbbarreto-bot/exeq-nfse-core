@@ -78,13 +78,13 @@ export function validatePessoasFields(
   const documentDigits = stripNonDigits(person.tomador_document);
 
   if (documentDigits && documentDigits.length !== 11 && documentDigits.length !== 14) {
-    return { ok: false, message: "Documento do tomador deve ter CPF (11) ou CNPJ (14) digitos." };
+    return { ok: false, message: "Documento do tomador deve ter CPF (11) ou CNPJ (14) dígitos." };
   }
   if (documentDigits && person.tomador_name.trim().length < 2) {
-    return { ok: false, message: "Informe o nome do tomador avulso (obrigatorio com documento)." };
+    return { ok: false, message: "Informe o nome do tomador avulso (obrigatório com documento)." };
   }
   if (location === "exterior" && !person.tomador_country_name.trim()) {
-    return { ok: false, message: "Informe o pais do tomador no exterior." };
+    return { ok: false, message: "Informe o país do tomador no exterior." };
   }
 
   const baseAddress = addressResult.tomador?.address;
@@ -119,7 +119,7 @@ export function validatePessoasFields(
   if (!parsed.success) {
     return {
       ok: false,
-      message: parsed.error.issues[0]?.message ?? "Tomador invalido.",
+      message: parsed.error.issues[0]?.message ?? "Tomador inválido.",
     };
   }
 
@@ -158,17 +158,17 @@ export function validateIntermediarioFields(
   if (documentDigits && documentDigits.length !== 11 && documentDigits.length !== 14) {
     return {
       ok: false,
-      message: "Documento do intermediario deve ter CPF (11) ou CNPJ (14) digitos.",
+      message: "Documento do intermediário deve ter CPF (11) ou CNPJ (14) dígitos.",
     };
   }
   if (documentDigits && fields.intermediario_name.trim().length < 2) {
-    return { ok: false, message: "Informe o nome do intermediario (obrigatorio com documento)." };
+    return { ok: false, message: "Informe o nome do intermediário (obrigatório com documento)." };
   }
   if (
     fields.intermediario_location === "exterior" &&
     !fields.intermediario_country_name.trim()
   ) {
-    return { ok: false, message: "Informe o pais do intermediario no exterior." };
+    return { ok: false, message: "Informe o país do intermediário no exterior." };
   }
 
   const candidate = {
@@ -187,7 +187,7 @@ export function validateIntermediarioFields(
   if (!parsed.success) {
     return {
       ok: false,
-      message: parsed.error.issues[0]?.message ?? "Intermediario invalido.",
+      message: parsed.error.issues[0]?.message ?? "Intermediário inválido.",
     };
   }
 

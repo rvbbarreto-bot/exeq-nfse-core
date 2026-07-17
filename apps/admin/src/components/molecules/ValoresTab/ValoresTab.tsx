@@ -39,7 +39,7 @@ function YesNoRadio({
             onChange={() => onChange(false)}
             data-testid={`${testIdPrefix}-nao`}
           />
-          Nao
+          Não
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input
@@ -87,10 +87,10 @@ export function ValoresTab({
     <div className="space-y-6" data-testid="valores-tab">
       <section className="space-y-4">
         <h3 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">
-          Valores do servico
+          Valores do serviço
         </h3>
         <Input
-          label="Valor do servico prestado (R$)"
+          label="Valor do serviço prestado (R$)"
           inputMode="decimal"
           placeholder="0,00"
           value={amountDisplay}
@@ -99,7 +99,7 @@ export function ValoresTab({
         />
         <div className="grid gap-4 sm:grid-cols-2">
           <Input
-            label="Valor recebido pelo intermediario (opcional)"
+            label="Valor recebido pelo intermediário (opcional)"
             inputMode="decimal"
             placeholder="0,00"
             value={fields.intermediary_amount_display}
@@ -126,7 +126,7 @@ export function ValoresTab({
           />
           <Input
             label="Perfil fiscal (opcional)"
-            placeholder="Perfil Piloto SP (padrao homolog)"
+            placeholder="Perfil Piloto SP (padrão homolog)"
             value={fiscalProfileName}
             onChange={(e) => onPatchFiscalProfile(e.target.value)}
             data-testid="wizard-fiscal-profile"
@@ -136,10 +136,10 @@ export function ValoresTab({
 
       <section className="space-y-4 border-t border-border pt-4">
         <h3 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">
-          Tributacao municipal (ISSQN)
+          Tributação municipal (ISSQN)
         </h3>
         <SelectField
-          label="Tributacao do ISSQN"
+          label="Tributação do ISSQN"
           options={ISSQN_OPERATION_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
           placeholder="Selecione..."
           value={fields.issqn_operation}
@@ -151,7 +151,7 @@ export function ValoresTab({
           data-testid="wizard-issqn-operation"
         />
         <SelectField
-          label="Regime especial de tributacao"
+          label="Regime especial de tributação"
           options={[...SPECIAL_TAX_REGIME_OPTIONS]}
           placeholder="Selecione..."
           value={fields.special_tax_regime}
@@ -166,14 +166,14 @@ export function ValoresTab({
           testIdPrefix="wizard-exigibility"
         />
         <YesNoRadio
-          legend="Retencao do ISSQN pelo tomador/intermediario"
+          legend="Retenção do ISSQN pelo tomador/intermediário"
           name="issqn-withheld"
           value={fields.issqn_withheld}
           onChange={(v) => onPatchFields({ issqn_withheld: v })}
           testIdPrefix="wizard-issqn-withheld"
         />
         <YesNoRadio
-          legend="Beneficio municipal"
+          legend="Benefício municipal"
           name="municipal-benefit"
           value={fields.municipal_benefit}
           onChange={(v) => onPatchFields({ municipal_benefit: v })}
@@ -185,12 +185,12 @@ export function ValoresTab({
             className="rounded-exeq border border-border bg-surface-secondary p-3 text-sm text-text-secondary"
             data-testid="wizard-base-reduction-blocked"
           >
-            Este municipio nao permite deducao/reducao da base de calculo do ISSQN nesta
-            emissao.
+            Este município não permite dedução/redução da base de cálculo do ISSQN nesta
+            emissão.
           </p>
         ) : (
           <YesNoRadio
-            legend="Deducao/reducao da base de calculo"
+            legend="Dedução/redução da base de cálculo"
             name="base-reduction"
             value={fields.base_reduction_applied}
             onChange={(v) => onPatchFields({ base_reduction_applied: v })}
@@ -201,10 +201,10 @@ export function ValoresTab({
 
       <section className="space-y-4 border-t border-border pt-4">
         <h3 className="text-sm font-semibold uppercase tracking-wide text-text-secondary">
-          Tributacao federal (informativa)
+          Tributação federal (informativa)
         </h3>
         <SelectField
-          label="Situacao tributaria PIS/COFINS"
+          label="Situação tributária PIS/COFINS"
           options={[...PIS_COFINS_SITUATION_OPTIONS]}
           placeholder="Selecione..."
           value={fields.pis_cofins_situation}
@@ -212,7 +212,7 @@ export function ValoresTab({
           data-testid="wizard-pis-cofins-situation"
         />
         <SelectField
-          label="Tipo de retencao PIS/COFINS/CSLL"
+          label="Tipo de retenção PIS/COFINS/CSLL"
           options={[...WITHHOLDING_TYPE_OPTIONS]}
           placeholder="Selecione..."
           value={fields.pis_cofins_csll_withholding_type}
@@ -231,7 +231,7 @@ export function ValoresTab({
             data-testid="wizard-irrf"
           />
           <Input
-            label="Contribuicoes sociais retidas (R$)"
+            label="Contribuições sociais retidas (R$)"
             inputMode="decimal"
             placeholder="0,00"
             value={fields.social_contributions_display}
@@ -239,7 +239,7 @@ export function ValoresTab({
             data-testid="wizard-social-contributions"
           />
           <Input
-            label="Contribuicao previdenciaria retida (R$)"
+            label="Contribuição previdenciária retida (R$)"
             inputMode="decimal"
             placeholder="0,00"
             value={fields.social_security_display}
@@ -272,7 +272,7 @@ export function ValoresTab({
         </fieldset>
         {fields.approx_tax_strategy === "simples_nacional_rate" && (
           <Input
-            label="Aliquota no Simples Nacional (%)"
+            label="Alíquota no Simples Nacional (%)"
             inputMode="decimal"
             placeholder="Ex.: 6,00"
             value={fields.simples_nacional_rate_display}
@@ -289,11 +289,11 @@ export function ValoresTab({
         data-testid="wizard-valores-preview"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-semibold">Previa fiscal (ao vivo)</h3>
+          <h3 className="text-sm font-semibold">Prévia fiscal (ao vivo)</h3>
           {previewLoading && <Spinner size="sm" />}
           {preview && (
             <Badge variant={preview.ready_to_emit ? "success" : "warning"}>
-              {preview.ready_to_emit ? "Pronto para emitir" : "Pendencias"}
+              {preview.ready_to_emit ? "Pronto para emitir" : "Pendências"}
             </Badge>
           )}
         </div>
@@ -307,7 +307,7 @@ export function ValoresTab({
         {preview ? (
           <dl className="grid gap-2 text-sm sm:grid-cols-3" data-testid="wizard-issqn-preview">
             <div>
-              <dt className="text-text-secondary">Aliquota ISS</dt>
+              <dt className="text-text-secondary">Alíquota ISS</dt>
               <dd>{(preview.tax_breakdown.iss_rate * 100).toFixed(2)}%</dd>
             </div>
             <div>
@@ -318,20 +318,20 @@ export function ValoresTab({
               </dd>
             </div>
             <div>
-              <dt className="text-text-secondary">Base (servico)</dt>
+              <dt className="text-text-secondary">Base (serviço)</dt>
               <dd>{formatCurrencyInputFromCents(amountCents)}</dd>
             </div>
           </dl>
         ) : (
           !previewLoading && (
             <p className="text-sm text-text-secondary">
-              Preencha valor e campos obrigatorios — a previa recalcula automaticamente.
+              Preencha valor e campos obrigatórios — a prévia recalcula automaticamente.
             </p>
           )
         )}
 
         <p className="text-sm" data-testid="wizard-net-estimate">
-          Valor liquido estimado:{" "}
+          Valor líquido estimado:{" "}
           <strong>
             {(netCents / 100).toLocaleString("pt-BR", {
               style: "currency",

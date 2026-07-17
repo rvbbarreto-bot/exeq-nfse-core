@@ -64,15 +64,15 @@ export function DashboardPage() {
       <PortalPage testId="page-dashboard" variant="dashboard">
         <PortalPageHeader
           title="Dashboard operacional"
-          description="Emissao NFS-e, cobranca e triagem hypercare — indicadores consolidados do tenant."
+          description="Emissão NFS-e, cobrança e triagem hypercare — indicadores consolidados do tenant."
           actions={
             <>
               {gatewayBadge}
               <Link to="/issues" className="btn-portal-primary">
-                Emissoes
+                Emissões
               </Link>
               <Link to="/charges" className="btn-portal-primary">
-                Cobrancas
+                Cobranças
               </Link>
               <Link to="/das/guias" className="btn-portal-primary">
                 Guias DAS
@@ -81,7 +81,7 @@ export function DashboardPage() {
           }
         />
 
-        {summaryQuery.isLoading && <p className="muted">Carregando metricas…</p>}
+        {summaryQuery.isLoading && <p className="muted">Carregando métricas…</p>}
         {summaryQuery.error && <p className="error">Erro ao carregar dashboard</p>}
 
         {alerts && (
@@ -89,7 +89,7 @@ export function DashboardPage() {
             <h2 className="dash-panel__title">Hypercare — triagem operacional</h2>
             <p className="dash-panel__sub">
               {showAlerts
-                ? `${hypercareTotal} item(ns) para revisar — clique para abrir a lista filtrada.`
+                ? `${hypercareTotal} ${hypercareTotal === 1 ? "item" : "itens"} para revisar — clique para abrir a lista filtrada.`
                 : "Nenhum alerta ativo no momento."}
             </p>
             <div className="dash-kpi-grid">
@@ -146,7 +146,7 @@ export function DashboardPage() {
 
             <div className="dash-mid">
               <section className="dash-panel">
-                <h2 className="dash-panel__title">Emissoes por status</h2>
+                <h2 className="dash-panel__title">Emissões por status</h2>
                 <ul className="fiscal-dash__list">
                   {breakdown.map((row) => (
                     <li key={row.status} className="fiscal-dash__list-item">
@@ -164,7 +164,7 @@ export function DashboardPage() {
               </section>
 
               <section className="dash-panel">
-                <h2 className="dash-panel__title">Municipios piloto</h2>
+                <h2 className="dash-panel__title">Municípios piloto</h2>
                 <ul className="fiscal-dash__list">
                   {stats.pilot_municipios.map((m) => (
                     <li key={m.ibge_code} className="fiscal-dash__list-item">
@@ -179,14 +179,14 @@ export function DashboardPage() {
             </div>
 
             <section className="dash-panel">
-              <h2 className="dash-panel__title">Emissoes recentes</h2>
+              <h2 className="dash-panel__title">Emissões recentes</h2>
               {recentQuery.isLoading && <p className="muted">Carregando…</p>}
-              <ResponsiveTable caption="Emissoes recentes" label="Tabela de emissoes recentes">
+              <ResponsiveTable caption="Emissões recentes" label="Tabela de emissões recentes">
               <table className="table">
                 <thead>
                   <tr>
                     <th>Status</th>
-                    <th>Municipio</th>
+                    <th>Município</th>
                     <th>Valor</th>
                     <th>Criada em</th>
                     <th></th>

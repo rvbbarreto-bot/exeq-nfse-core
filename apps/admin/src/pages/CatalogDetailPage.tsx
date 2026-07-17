@@ -70,14 +70,14 @@ export function CatalogDetailPage() {
     },
     onError: () => {
       setImportResult(null);
-      setImportMsg("Falha na importacao CSV.");
+      setImportMsg("Falha na importação CSV.");
     },
   });
 
   const publish = useMutation({
     mutationFn: () => api.publishCatalog(token, id!),
     onSuccess: () => {
-      setPublishMsg("Catalogo publicado com sucesso.");
+      setPublishMsg("Catálogo publicado com sucesso.");
       qc.invalidateQueries({ queryKey: ["catalog", id] });
       qc.invalidateQueries({ queryKey: ["catalogs"] });
     },
@@ -87,7 +87,7 @@ export function CatalogDetailPage() {
         body && typeof body === "object" && "missing" in body
           ? (body as { missing: string[] }).missing.join(", ")
           : null;
-      setPublishMsg(missing ? `Gates pendentes: ${missing}` : "Nao foi possivel publicar.");
+      setPublishMsg(missing ? `Gates pendentes: ${missing}` : "Não foi possível publicar.");
     },
   });
 
@@ -107,7 +107,7 @@ export function CatalogDetailPage() {
           <>
             <div className="row">
               <h1>
-                Catalogo v{catalog.version} — {formatCatalogStatus(catalog.status)}
+                Catálogo v{catalog.version} — {formatCatalogStatus(catalog.status)}
               </h1>
               {editable && (
                 <button
@@ -121,7 +121,7 @@ export function CatalogDetailPage() {
             </div>
             {publishMsg && <p className={publish.isSuccess ? "ok" : "error"}>{publishMsg}</p>}
             {!publishPreview.ok && editable && (
-              <p className="muted">Pendencias: {publishPreview.reasons.join("; ")}</p>
+              <p className="muted">Pendências: {publishPreview.reasons.join("; ")}</p>
             )}
 
             <div className="grid">

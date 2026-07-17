@@ -14,6 +14,11 @@ const validCore = {
   description: "Consultoria em tecnologia da informacao",
 };
 
+const validDetails = () => ({
+  ...defaultServicoFormFields(),
+  codigo_tributacao_nacional: "01.07.01",
+});
+
 describe("validateIbgeCode — excecoes QA", () => {
   it("rejeita vazio", () => {
     expect(validateIbgeCode("").ok).toBe(false);
@@ -22,7 +27,7 @@ describe("validateIbgeCode — excecoes QA", () => {
   it("rejeita IBGE com menos de 7 digitos", () => {
     const r = validateIbgeCode("35041");
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toMatch(/7 digitos/i);
+    if (!r.ok) expect(r.message).toMatch(/7 dígitos/i);
   });
 
   it("rejeita IBGE com letras", () => {
@@ -88,17 +93,24 @@ describe("validateServiceDescription — excecoes QA", () => {
 
 describe("validateServicoFields — caminho feliz e excecoes", () => {
   it("payload minimo valido com defaults", () => {
-    const result = validateServicoFields(validCore, defaultServicoFormFields());
+    const result = validateServicoFields(validCore, validDetails());
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.description).toBe(validCore.description);
       expect(result.service_details?.service_tax_exception).toBe(false);
+      expect(result.service_details?.codigo_tributacao_nacional).toBe("01.07.01");
     }
+  });
+
+  it("exige Codigo de Tributacao Nacional", () => {
+    const result = validateServicoFields(validCore, defaultServicoFormFields());
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.field).toBe("codigo_tributacao_nacional");
   });
 
   it("bloqueia prestacao no exterior (piloto)", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       prestacao_country: "EX",
     });
     expect(result.ok).toBe(false);
@@ -110,7 +122,7 @@ describe("validateServicoFields — caminho feliz e excecoes", () => {
 
   it("override de incidencia sem IBGE bloqueia", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       incidence_ibge_override: true,
       incidence_ibge_code: "",
     });
@@ -120,7 +132,7 @@ describe("validateServicoFields — caminho feliz e excecoes", () => {
 
   it("override de incidencia com IBGE curto bloqueia", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       incidence_ibge_override: true,
       incidence_ibge_code: "123",
     });
@@ -129,7 +141,7 @@ describe("validateServicoFields — caminho feliz e excecoes", () => {
 
   it("override de incidencia valido entra no service_details", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       incidence_ibge_override: true,
       incidence_ibge_code: "3550308",
     });
@@ -141,7 +153,7 @@ describe("validateServicoFields — caminho feliz e excecoes", () => {
 
   it("imunidade/exportacao = Sim persiste flag", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       service_tax_exception: true,
     });
     expect(result.ok).toBe(true);
@@ -150,7 +162,7 @@ describe("validateServicoFields — caminho feliz e excecoes", () => {
 
   it("service_tax_exception null bloqueia (radio nao marcado)", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       service_tax_exception: null,
     });
     expect(result.ok).toBe(false);
@@ -159,7 +171,7 @@ describe("validateServicoFields — caminho feliz e excecoes", () => {
 
   it("NBS com caracteres invalidos bloqueia", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       nbs_code: "NBS com espaços!!!",
     });
     expect(result.ok).toBe(false);
@@ -168,15 +180,35 @@ describe("validateServicoFields — caminho feliz e excecoes", () => {
 
   it("NBS acima de 20 caracteres bloqueia", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       nbs_code: "123456789012345678901",
     });
     expect(result.ok).toBe(false);
   });
 
+  it("CTN invalido bloqueia", () => {
+    const result = validateServicoFields(validCore, {
+      ...validDetails(),
+      codigo_tributacao_nacional: "1.07",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.field).toBe("codigo_tributacao_nacional");
+  });
+
+  it("CTN valido entra em service_details", () => {
+    const result = validateServicoFields(validCore, {
+      ...validDetails(),
+      codigo_tributacao_nacional: "01.07.01",
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.service_details?.codigo_tributacao_nacional).toBe("01.07.01");
+    }
+  });
+
   it("doc responsabilidade tecnica > 120 bloqueia", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       technical_responsibility_doc: "A".repeat(121),
     });
     expect(result.ok).toBe(false);
@@ -185,7 +217,7 @@ describe("validateServicoFields — caminho feliz e excecoes", () => {
 
   it("reference_doc > 2000 bloqueia", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       reference_doc: "R".repeat(2001),
     });
     expect(result.ok).toBe(false);
@@ -194,7 +226,7 @@ describe("validateServicoFields — caminho feliz e excecoes", () => {
 
   it("purchase_order > 120 bloqueia", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       purchase_order_number: "P".repeat(121),
     });
     expect(result.ok).toBe(false);
@@ -203,7 +235,7 @@ describe("validateServicoFields — caminho feliz e excecoes", () => {
 
   it("payload completo com complementares", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       nbs_code: "115013000",
       technical_responsibility_doc: "ART-123",
       reference_doc: "Contrato 2026",
@@ -223,7 +255,7 @@ describe("validateServicoFields — caminho feliz e excecoes", () => {
 
   it("campos so com espacos sao tratados como vazios (nao enviados)", () => {
     const result = validateServicoFields(validCore, {
-      ...defaultServicoFormFields(),
+      ...validDetails(),
       nbs_code: "   ",
       reference_doc: "  ",
       additional_info: "\t",

@@ -62,6 +62,7 @@ describe("emitNfseRequestSchema — blocos aditivos v1", () => {
         service_tax_exception: false,
         incidence_ibge_code: "3504107",
         nbs_code: "115013000",
+        codigo_tributacao_nacional: "01.07.01",
       },
       values_details: {
         unconditioned_discount_cents: 0,

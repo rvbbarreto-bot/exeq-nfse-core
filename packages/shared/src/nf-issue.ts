@@ -1,4 +1,12 @@
 import { z } from "zod";
+import { emitIntermediarySchema, personLocationSchema } from "./emit-intermediary.js";
+import { emitServiceDetailsSchema } from "./emit-service-details.js";
+import {
+  approxTaxStrategySchema,
+  federalTaxDetailsSchema,
+  municipalTaxDetailsSchema,
+  valuesDetailsSchema,
+} from "./emit-tax-details.js";
 import { emitTomadorSchema } from "./emit-tomador.js";
 
 export const nfIssueStatusSchema = z.enum([
@@ -80,6 +88,22 @@ export const emitNfseRequestSchema = z.object({
   description: z.string().min(2).max(2000).optional(),
   /** Dados do tomador na emissão (CEP, CNPJ/CPF, endereço). Sobrescreve cadastro quando informado. */
   tomador: emitTomadorSchema.optional(),
+  /** Localização do tomador (Emissor Nacional: não informado / Brasil / exterior). */
+  tomador_location: personLocationSchema.optional(),
+  /** Intermediário opcional (avulso na emissão — não persiste em cadastro na v1). */
+  intermediary: emitIntermediarySchema.optional(),
+  /** Detalhes do serviço (NBS, imunidade, docs complementares). */
+  service_details: emitServiceDetailsSchema.optional(),
+  /** Descontos e valor do intermediário. */
+  values_details: valuesDetailsSchema.optional(),
+  /** Tributação municipal (ISSQN). */
+  municipal_tax_details: municipalTaxDetailsSchema.optional(),
+  /** Tributação federal (informativa — valores digitados). */
+  federal_tax_details: federalTaxDetailsSchema.optional(),
+  /** Forma de tratar tributos aproximados (Simples Nacional). */
+  approx_tax_strategy: approxTaxStrategySchema.optional(),
+  /** Alíquota % no Simples Nacional (quando approx_tax_strategy = simples_nacional_rate). */
+  simples_nacional_rate: z.number().min(0).max(100).optional(),
 });
 
 export type EmitNfseRequest = z.infer<typeof emitNfseRequestSchema>;
@@ -105,6 +129,15 @@ export const nfIssueDetailSchema = z.object({
   focus_ref: z.string().nullable(),
   correlation_id: z.string().uuid(),
   created_at: z.string(),
+  /** Blocos opcionais do wizard (auditoria; não alteram envio Focus na v1). */
+  tomador_location: personLocationSchema.nullable().optional(),
+  intermediary: emitIntermediarySchema.nullable().optional(),
+  service_details: emitServiceDetailsSchema.nullable().optional(),
+  values_details: valuesDetailsSchema.nullable().optional(),
+  municipal_tax_details: municipalTaxDetailsSchema.nullable().optional(),
+  federal_tax_details: federalTaxDetailsSchema.nullable().optional(),
+  approx_tax_strategy: approxTaxStrategySchema.nullable().optional(),
+  simples_nacional_rate: z.number().nullable().optional(),
   events: z.array(
     z.object({
       id: z.number(),

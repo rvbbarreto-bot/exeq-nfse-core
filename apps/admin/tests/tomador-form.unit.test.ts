@@ -30,7 +30,7 @@ describe("tomador-form", () => {
     const result = validateTomadorFields(fields, "3504107");
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.tomador?.address.zip_code).toBe("12943480");
+      expect(result.tomador?.address?.zip_code).toBe("12943480");
     }
   });
 

@@ -24,6 +24,7 @@ export const emitTomadorSchema = z.object({
   document: z.string().regex(/^\d{11}$|^\d{14}$/, "CPF (11) ou CNPJ (14) digitos").optional(),
   name: z.string().min(2).max(255).optional(),
   email: z.string().email().optional(),
+  phone: z.string().min(8).max(20).optional(),
   address: emitTomadorAddressSchema.optional(),
 });
 

@@ -108,11 +108,12 @@ export async function buildApp() {
   }
 
   app.setErrorHandler((error, request, reply) => {
-    if (error instanceof ZodError) {
+    if (error instanceof ZodError || (error as { name?: string })?.name === "ZodError") {
+      const zodLike = error as ZodError;
       return reply.code(400).send({
         error: "VALIDATION_ERROR",
         message: "Payload invalido",
-        details: error.flatten(),
+        details: typeof zodLike.flatten === "function" ? zodLike.flatten() : undefined,
       });
     }
     request.log.error({ err: error, correlationId: request.correlationId }, "unhandled error");

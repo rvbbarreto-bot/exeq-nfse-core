@@ -1,41 +1,57 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import type { FiscalPreviewResponse } from "@exeq/shared";
 import { emitNfseRequestSchema } from "@exeq/shared";
 import { api } from "../../../api/client.js";
 import { Button } from "../../atoms/Button/Button.js";
-import { Badge } from "../../atoms/Badge/Badge.js";
-import { Input } from "../../atoms/Input/Input.js";
 import { Spinner } from "../../atoms/Spinner/Spinner.js";
 import { Card } from "../../molecules/Card/Card.js";
-import { SelectField } from "../../molecules/SelectField/SelectField.js";
-import { TomadorAddressStep } from "../../molecules/TomadorAddressStep/TomadorAddressStep.js";
+import { PessoasTab } from "../../molecules/PessoasTab/PessoasTab.js";
+import { ServicoTab } from "../../molecules/ServicoTab/ServicoTab.js";
+import { ValoresTab } from "../../molecules/ValoresTab/ValoresTab.js";
+import { EmitirTab } from "../../molecules/EmitirTab/EmitirTab.js";
 import { useNFSeEmission } from "../../../hooks/useNFSeEmission.js";
 import { getToken } from "../../../lib/auth.js";
 import { formatCurrencyInputFromCents, parseCurrencyInputToCents } from "../../../lib/masks.js";
 import { PILOT_MUNICIPIOS } from "../../../lib/issue-ui.js";
+import type { NFSeWizardForm } from "../../../lib/nfse-wizard-form.js";
+import {
+  defaultIntermediarioFields,
+  defaultTomadorPersonFields,
+  validateIntermediarioFields,
+  validatePessoasFields,
+  type IntermediarioFields,
+  type TomadorPersonFields,
+} from "../../../lib/pessoas-form.js";
+import {
+  defaultServicoFormFields,
+  validateServicoFields,
+  type ServicoFormFields,
+} from "../../../lib/servico-form.js";
 import {
   defaultTomadorFields,
-  validateTomadorFields,
   type TomadorFormFields,
 } from "../../../lib/tomador-form.js";
+import {
+  defaultValoresFormFields,
+  validateValoresFields,
+  type ValoresFormFields,
+} from "../../../lib/valores-form.js";
+import {
+  computeTabVisualStates,
+  isPessoasTabComplete,
+  isServicoTabComplete,
+  isTabReachable,
+  isValoresTabComplete,
+  resolveActiveTab,
+  type WizardTabId,
+} from "../../../lib/wizard-navigation.js";
 import { clearNfseDraft, loadNfseDraft, saveNfseDraft } from "../../../services/draft.js";
 import { toast } from "sonner";
+import { buildWizardTabConfigs, WizardTabs } from "./WizardTabs.js";
 
-const STEPS = ["Cadastro", "Valores", "Tomador", "Revisao", "Emissao"] as const;
-
-export type NFSeWizardForm = {
-  provider_id: string;
-  customer_id: string;
-  service_id: string;
-  ibge_code: string;
-  competence_date: string;
-  amount_display: string;
-  description: string;
-  fiscal_profile_name: string;
-  tomador: TomadorFormFields;
-};
+export type { NFSeWizardForm } from "../../../lib/nfse-wizard-form.js";
 
 const defaultForm = (): NFSeWizardForm => ({
   provider_id: "",
@@ -47,6 +63,10 @@ const defaultForm = (): NFSeWizardForm => ({
   description: "",
   fiscal_profile_name: "",
   tomador: defaultTomadorFields(),
+  tomador_person: defaultTomadorPersonFields(),
+  intermediario: defaultIntermediarioFields(),
+  servico: defaultServicoFormFields(),
+  valores: defaultValoresFormFields(),
 });
 
 function newIdempotencyKey(): string {
@@ -60,10 +80,12 @@ function municipioLabel(ibge: string): string {
 export function NFSeWizard() {
   const token = getToken()!;
   const navigate = useNavigate();
-  const [step, setStep] = useState(0);
+  const [activeTab, setActiveTab] = useState<WizardTabId>("pessoas");
   const [form, setForm] = useState<NFSeWizardForm>(defaultForm);
   const [preview, setPreview] = useState<FiscalPreviewResponse | null>(null);
-  const { phase, error, issue, preview: runPreview, emit, reset } = useNFSeEmission();
+  const [livePreviewError, setLivePreviewError] = useState<string | null>(null);
+  const { phase, error, issue, preview: runPreview, emit } = useNFSeEmission();
+  const livePreviewSeq = useRef(0);
 
   const providersQuery = useQuery({
     queryKey: ["providers"],
@@ -92,8 +114,12 @@ export function NFSeWizard() {
         fiscal_profile_name:
           draft.fiscal_profile_name === "padrao" ? "" : draft.fiscal_profile_name,
         tomador: draft.tomador,
+        tomador_person: draft.tomador_person,
+        intermediario: draft.intermediario,
+        servico: draft.servico,
+        valores: draft.valores,
       });
-      setStep(Math.min(draft.step, STEPS.length - 1));
+      setActiveTab(resolveActiveTab(draft));
     });
   }, []);
 
@@ -111,22 +137,55 @@ export function NFSeWizard() {
         description: form.description,
         fiscal_profile_name: form.fiscal_profile_name,
         tomador: form.tomador,
-        step,
+        tomador_person: form.tomador_person,
+        intermediario: form.intermediario,
+        servico: form.servico,
+        valores: form.valores,
+        activeTab,
         updated_at: new Date().toISOString(),
       });
     }, 400);
     return () => clearTimeout(timer);
-  }, [form, step]);
+  }, [form, activeTab]);
 
   const amountCents = useMemo(() => parseCurrencyInputToCents(form.amount_display), [form.amount_display]);
 
   const tomadorValidation = useMemo(
-    () => validateTomadorFields(form.tomador, form.ibge_code),
-    [form.tomador, form.ibge_code],
+    () => validatePessoasFields(form.tomador_person, form.tomador, form.ibge_code),
+    [form.tomador_person, form.tomador, form.ibge_code],
+  );
+
+  const intermediarioValidation = useMemo(
+    () => validateIntermediarioFields(form.intermediario),
+    [form.intermediario],
+  );
+
+  const pessoasValidation = useMemo(() => {
+    if (!tomadorValidation.ok) return tomadorValidation;
+    if (!intermediarioValidation.ok) return intermediarioValidation;
+    return { ok: true as const };
+  }, [tomadorValidation, intermediarioValidation]);
+
+  const servicoValidation = useMemo(
+    () =>
+      validateServicoFields(
+        {
+          ibge_code: form.ibge_code,
+          competence_date: form.competence_date,
+          description: form.description,
+        },
+        form.servico,
+      ),
+    [form.ibge_code, form.competence_date, form.description, form.servico],
+  );
+
+  const valoresValidation = useMemo(
+    () => validateValoresFields(amountCents, form.valores),
+    [amountCents, form.valores],
   );
 
   const emitPayload = useMemo(() => {
-    const base = {
+    const base: Record<string, unknown> = {
       idempotency_key: newIdempotencyKey(),
       provider_id: form.provider_id,
       customer_id: form.customer_id,
@@ -134,18 +193,80 @@ export function NFSeWizard() {
       ibge_code: form.ibge_code,
       competence_date: form.competence_date,
       amount_cents: amountCents,
-      description: form.description || undefined,
+      description:
+        (servicoValidation.ok && servicoValidation.description) ||
+        form.description ||
+        undefined,
       fiscal_profile_name: form.fiscal_profile_name || undefined,
     };
     if (tomadorValidation.ok && tomadorValidation.tomador) {
-      return { ...base, tomador: tomadorValidation.tomador };
+      base.tomador = tomadorValidation.tomador;
+    }
+    if (tomadorValidation.ok && tomadorValidation.tomador_location) {
+      base.tomador_location = tomadorValidation.tomador_location;
+    }
+    if (intermediarioValidation.ok && intermediarioValidation.intermediary) {
+      base.intermediary = intermediarioValidation.intermediary;
+    }
+    if (servicoValidation.ok && servicoValidation.service_details) {
+      base.service_details = servicoValidation.service_details;
+    }
+    if (valoresValidation.ok) {
+      if (valoresValidation.values_details) {
+        base.values_details = valoresValidation.values_details;
+      }
+      if (valoresValidation.municipal_tax_details) {
+        base.municipal_tax_details = valoresValidation.municipal_tax_details;
+      }
+      if (valoresValidation.federal_tax_details) {
+        base.federal_tax_details = valoresValidation.federal_tax_details;
+      }
+      if (valoresValidation.approx_tax_strategy) {
+        base.approx_tax_strategy = valoresValidation.approx_tax_strategy;
+      }
+      if (valoresValidation.simples_nacional_rate != null) {
+        base.simples_nacional_rate = valoresValidation.simples_nacional_rate;
+      }
     }
     return base;
-  }, [form, amountCents, tomadorValidation]);
+  }, [
+    form,
+    amountCents,
+    tomadorValidation,
+    intermediarioValidation,
+    servicoValidation,
+    valoresValidation,
+  ]);
 
-  function patchForm(patch: Partial<Omit<NFSeWizardForm, "tomador">>) {
+  const tabVisualStates = useMemo(
+    () =>
+      computeTabVisualStates(activeTab, form, amountCents, {
+        emitirHasError: activeTab === "emitir" && phase === "error",
+      }),
+    [activeTab, form, amountCents, phase],
+  );
+
+  const wizardTabs = useMemo(
+    () =>
+      buildWizardTabConfigs(tabVisualStates, {
+        pessoas: isPessoasTabComplete(form),
+        servico: isServicoTabComplete(form),
+        valores: isValoresTabComplete(amountCents),
+      }, amountCents),
+    [tabVisualStates, form, amountCents],
+  );
+
+  function patchForm(
+    patch: Partial<
+      Omit<
+        NFSeWizardForm,
+        "tomador" | "tomador_person" | "intermediario" | "servico" | "valores"
+      >
+    >,
+  ) {
     setForm((prev) => ({ ...prev, ...patch }));
     setPreview(null);
+    setLivePreviewError(null);
   }
 
   function patchTomador(patch: Partial<TomadorFormFields>) {
@@ -153,9 +274,108 @@ export function NFSeWizard() {
     setPreview(null);
   }
 
+  function patchTomadorPerson(patch: Partial<TomadorPersonFields>) {
+    setForm((prev) => ({
+      ...prev,
+      tomador_person: { ...prev.tomador_person, ...patch },
+    }));
+    setPreview(null);
+  }
+
+  function patchIntermediario(patch: Partial<IntermediarioFields>) {
+    setForm((prev) => ({
+      ...prev,
+      intermediario: { ...prev.intermediario, ...patch },
+    }));
+    setPreview(null);
+  }
+
+  function patchServico(patch: Partial<ServicoFormFields>) {
+    setForm((prev) => ({
+      ...prev,
+      servico: { ...prev.servico, ...patch },
+    }));
+    setPreview(null);
+  }
+
+  function patchValores(patch: Partial<ValoresFormFields>) {
+    setForm((prev) => ({
+      ...prev,
+      valores: { ...prev.valores, ...patch },
+    }));
+    setPreview(null);
+    setLivePreviewError(null);
+  }
+
+  /** Preview ao vivo na aba Valores (debounce 500ms) — mitiga rejeicoes surpresa no Emitir. */
+  useEffect(() => {
+    if (activeTab !== "valores") return;
+    if (!pessoasValidation.ok || !servicoValidation.ok || !valoresValidation.ok) {
+      return;
+    }
+    if (!form.provider_id || !form.customer_id || !form.service_id) return;
+
+    const seq = ++livePreviewSeq.current;
+    const timer = setTimeout(() => {
+      const parsed = emitNfseRequestSchema.safeParse(emitPayload);
+      if (!parsed.success) {
+        setLivePreviewError(parsed.error.issues[0]?.message ?? "Dados incompletos para previa.");
+        return;
+      }
+      const { idempotency_key: _id, ...previewBody } = parsed.data;
+      void runPreview(previewBody)
+        .then((res) => {
+          if (seq !== livePreviewSeq.current) return;
+          setPreview(res);
+          setLivePreviewError(null);
+        })
+        .catch(() => {
+          if (seq !== livePreviewSeq.current) return;
+          setLivePreviewError(
+            "Previa fiscal indisponivel. Verifique catalogo publicado e dados da emissao.",
+          );
+        });
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [
+    activeTab,
+    emitPayload,
+    form.provider_id,
+    form.customer_id,
+    form.service_id,
+    pessoasValidation.ok,
+    servicoValidation.ok,
+    valoresValidation.ok,
+    runPreview,
+  ]);
+
+  function goToTab(tab: WizardTabId) {
+    if (!isTabReachable(tab, form, amountCents)) return;
+    setActiveTab(tab);
+  }
+
+  function advanceFrom(tab: WizardTabId) {
+    const order: WizardTabId[] = ["pessoas", "servico", "valores", "emitir"];
+    const idx = order.indexOf(tab);
+    if (idx < 0 || idx >= order.length - 1) return;
+    const next = order[idx + 1]!;
+    if (isTabReachable(next, form, amountCents)) setActiveTab(next);
+  }
+
   async function handlePreview() {
-    if (!tomadorValidation.ok) {
-      toast.error(tomadorValidation.message);
+    if (!pessoasValidation.ok) {
+      toast.error(pessoasValidation.message);
+      return;
+    }
+    if (!servicoValidation.ok) {
+      toast.error(servicoValidation.message);
+      setActiveTab("servico");
+      return;
+    }
+    if (!valoresValidation.ok) {
+      toast.error(valoresValidation.message);
+      setActiveTab("valores");
       return;
     }
     const parsed = emitNfseRequestSchema.safeParse(emitPayload);
@@ -167,7 +387,7 @@ export function NFSeWizard() {
     try {
       const res = await runPreview(previewBody);
       setPreview(res);
-      setStep(3);
+      setActiveTab("emitir");
     } catch {
       toast.error("Preview fiscal indisponivel. Verifique catalogo publicado e dados da emissao.");
     }
@@ -179,7 +399,7 @@ export function NFSeWizard() {
       toast.error(parsed.error.issues[0]?.message ?? "Dados invalidos para emissao.");
       return;
     }
-    setStep(4);
+    setActiveTab("emitir");
     try {
       const detail = await emit(parsed.data);
       await clearNfseDraft();
@@ -208,17 +428,7 @@ export function NFSeWizard() {
 
   return (
     <div className="space-y-6" data-testid="nfse-wizard">
-      <ol className="flex flex-wrap gap-4 border-b border-border pb-4">
-        {STEPS.map((label, idx) => (
-          <li
-            key={label}
-            className={`exeq-wizard-step${idx === step ? " exeq-wizard-step--active" : ""}${idx < step ? " exeq-wizard-step--done" : ""}`}
-            data-testid={`wizard-step-${idx}`}
-          >
-            <span className="font-mono text-xs">{idx + 1}.</span> {label}
-          </li>
-        ))}
-      </ol>
+      <WizardTabs tabs={wizardTabs} activeId={activeTab} onTabChange={goToTab} />
 
       {loadingMaster && (
         <p className="flex items-center gap-2 text-sm text-text-secondary">
@@ -226,212 +436,170 @@ export function NFSeWizard() {
         </p>
       )}
 
-      {step === 0 && !loadingMaster && (
-        <Card title="Prestador, tomador e servico">
-          <SelectField
-            label="Prestador"
-            options={providerOptions}
-            value={form.provider_id}
-            onChange={(e) => patchForm({ provider_id: e.target.value })}
-            data-testid="wizard-provider"
+      {activeTab === "pessoas" && !loadingMaster && (
+        <Card
+          title="Pessoas — emitente, tomador e intermediario"
+          data-testid="wizard-panel-pessoas"
+        >
+          <PessoasTab
+            providerOptions={providerOptions}
+            customerOptions={customerOptions}
+            serviceOptions={serviceOptions}
+            selectedProvider={(providersQuery.data?.items ?? []).find(
+              (p) => p.id === form.provider_id,
+            )}
+            providerId={form.provider_id}
+            customerId={form.customer_id}
+            serviceId={form.service_id}
+            ibgeCode={form.ibge_code}
+            municipioLabel={municipioLabel(form.ibge_code)}
+            tomadorAddress={form.tomador}
+            tomadorPerson={form.tomador_person}
+            intermediario={form.intermediario}
+            onSelectProvider={(id) => patchForm({ provider_id: id })}
+            onSelectCustomer={(id) => patchForm({ customer_id: id })}
+            onSelectService={(id) => patchForm({ service_id: id })}
+            onPatchTomadorAddress={patchTomador}
+            onPatchTomadorPerson={patchTomadorPerson}
+            onPatchIntermediario={patchIntermediario}
           />
-          <SelectField
-            label="Tomador (cliente)"
-            options={customerOptions}
-            value={form.customer_id}
-            onChange={(e) => patchForm({ customer_id: e.target.value })}
-            data-testid="wizard-customer"
-          />
-          <SelectField
-            label="Servico"
-            options={serviceOptions}
-            value={form.service_id}
-            onChange={(e) => patchForm({ service_id: e.target.value })}
-            data-testid="wizard-service"
-          />
+
+          {!pessoasValidation.ok && (
+            <p
+              className="rounded-exeq border border-warning-border bg-warning-surface p-3 text-sm text-warning-text"
+              role="status"
+              data-testid="wizard-pessoas-validation"
+            >
+              {pessoasValidation.message}
+            </p>
+          )}
+
           <div className="flex justify-end gap-2">
             <Button
               type="button"
-              onClick={() => setStep(1)}
-              disabled={!form.provider_id || !form.customer_id || !form.service_id}
+              onClick={() => advanceFrom("pessoas")}
+              disabled={!isPessoasTabComplete(form) || !pessoasValidation.ok}
+              data-testid="wizard-advance-pessoas"
             >
-              Continuar
+              Avançar
             </Button>
           </div>
         </Card>
       )}
 
-      {step === 1 && (
-        <Card title="Valores e competencia">
-          <SelectField
-            label="Municipio (IBGE)"
-            options={PILOT_MUNICIPIOS.map((m) => ({ value: m.ibge_code, label: m.label }))}
-            placeholder=""
-            value={form.ibge_code}
-            onChange={(e) => patchForm({ ibge_code: e.target.value })}
-            data-testid="wizard-ibge"
+      {activeTab === "servico" && (
+        <Card title="Servico — local, tributacao e descricao" data-testid="wizard-panel-servico">
+          <ServicoTab
+            municipioOptions={PILOT_MUNICIPIOS.map((m) => ({
+              value: m.ibge_code,
+              label: m.label,
+            }))}
+            ibgeCode={form.ibge_code}
+            competenceDate={form.competence_date}
+            description={form.description}
+            selectedServiceLabel={
+              serviceOptions.find((s) => s.value === form.service_id)?.label
+            }
+            fields={form.servico}
+            onPatchCore={(patch) => patchForm(patch)}
+            onPatchDetails={patchServico}
           />
-          <Input
-            label="Competencia"
-            type="date"
-            value={form.competence_date}
-            onChange={(e) => patchForm({ competence_date: e.target.value })}
-            data-testid="wizard-competence"
-          />
-          <Input
-            label="Valor (R$)"
-            inputMode="decimal"
-            placeholder="0,00"
-            value={form.amount_display}
-            onChange={(e) => patchForm({ amount_display: e.target.value })}
-            data-testid="wizard-amount"
-          />
-          <Input
-            label="Descricao (opcional)"
-            value={form.description}
-            onChange={(e) => patchForm({ description: e.target.value })}
-            data-testid="wizard-description"
-          />
-          <Input
-            label="Perfil fiscal (opcional)"
-            placeholder="Perfil Piloto SP (padrao homolog)"
-            value={form.fiscal_profile_name}
-            onChange={(e) => patchForm({ fiscal_profile_name: e.target.value })}
-          />
+
+          {!servicoValidation.ok && (
+            <p
+              className="rounded-exeq border border-warning-border bg-warning-surface p-3 text-sm text-warning-text"
+              role="status"
+              data-testid="wizard-servico-validation"
+            >
+              {servicoValidation.message}
+            </p>
+          )}
+
           <div className="flex justify-between gap-2">
-            <Button type="button" variant="ghost" onClick={() => setStep(0)}>
+            <Button type="button" variant="ghost" onClick={() => goToTab("pessoas")}>
               Voltar
             </Button>
-            <Button type="button" onClick={() => setStep(2)} disabled={amountCents <= 0}>
-              Continuar
+            <Button
+              type="button"
+              onClick={() => advanceFrom("servico")}
+              disabled={!isServicoTabComplete(form) || !servicoValidation.ok}
+              data-testid="wizard-advance-servico"
+            >
+              Avançar
             </Button>
           </div>
         </Card>
       )}
 
-      {step === 2 && (
-        <Card title="Endereco do tomador">
-          <TomadorAddressStep
-            ibgeCode={form.ibge_code}
-            municipioLabel={municipioLabel(form.ibge_code)}
-            fields={form.tomador}
-            onChange={patchTomador}
+      {activeTab === "valores" && (
+        <Card title="Valores e tributacao" data-testid="wizard-panel-valores">
+          <ValoresTab
+            amountDisplay={form.amount_display}
+            fiscalProfileName={form.fiscal_profile_name}
+            fields={form.valores}
+            amountCents={amountCents}
+            preview={preview}
+            previewLoading={phase === "previewing"}
+            previewError={livePreviewError}
+            onPatchAmount={(amount_display) => patchForm({ amount_display })}
+            onPatchFiscalProfile={(fiscal_profile_name) =>
+              patchForm({ fiscal_profile_name })
+            }
+            onPatchFields={patchValores}
           />
+
+          {!valoresValidation.ok && (
+            <p
+              className="rounded-exeq border border-warning-border bg-warning-surface p-3 text-sm text-warning-text"
+              role="status"
+              data-testid="wizard-valores-validation"
+            >
+              {valoresValidation.message}
+            </p>
+          )}
+
           <div className="flex justify-between gap-2">
-            <Button type="button" variant="ghost" onClick={() => setStep(1)}>
+            <Button type="button" variant="ghost" onClick={() => goToTab("servico")}>
               Voltar
             </Button>
             <Button
               type="button"
               onClick={() => void handlePreview()}
               loading={phase === "previewing"}
-              disabled={!tomadorValidation.ok}
+              disabled={
+                !isValoresTabComplete(amountCents) ||
+                !pessoasValidation.ok ||
+                !servicoValidation.ok ||
+                !valoresValidation.ok
+              }
+              data-testid="wizard-generate-preview"
             >
-              Gerar preview fiscal
+              Revisar e emitir
             </Button>
           </div>
         </Card>
       )}
 
-      {step === 3 && preview && (
-        <Card data-testid="wizard-preview">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold">Revisao fiscal</h2>
-            <Badge variant={preview.ready_to_emit ? "success" : "warning"}>
-              {preview.ready_to_emit ? "Pronto para emitir" : "Pendencias"}
-            </Badge>
-            <Badge variant="info">{preview.engine}</Badge>
-          </div>
-
-          <dl className="grid gap-2 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-text-secondary">ISS</dt>
-              <dd>
-                {(preview.tax_breakdown.iss_rate * 100).toFixed(2)}% ·{" "}
-                {(preview.tax_breakdown.iss_amount_cents / 100).toLocaleString("pt-BR", {
-                  style: "currency",
-                  currency: "BRL",
-                })}
-                {preview.tax_breakdown.iss_retained ? " (retido)" : ""}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-text-secondary">Regra</dt>
-              <dd>{preview.tax.rule_id ?? "—"}</dd>
-            </div>
-            {form.tomador.override_tomador && (
-              <div className="sm:col-span-2">
-                <dt className="text-text-secondary">Tomador inline</dt>
-                <dd>
-                  {form.tomador.tomador_street}, {form.tomador.tomador_number} — CEP{" "}
-                  {form.tomador.tomador_zip}
-                </dd>
-              </div>
-            )}
-          </dl>
-
-          {preview.validation.issues.length > 0 && (
-            <ul className="rounded-exeq border border-warning-border bg-warning-surface p-3 text-sm text-warning-text">
-              {preview.validation.issues.map((i) => (
-                <li key={`${i.code}-${i.field}`}>
-                  {i.field}: {i.message}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {preview.operators.length > 0 && (
-            <ul className="space-y-2 text-sm">
-              {preview.operators.map((op) => (
-                <li key={op.code} className="rounded-exeq border border-border p-2">
-                  <strong>{op.title}</strong>
-                  <p className="text-text-secondary">{op.detail}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="flex justify-between gap-2">
-            <Button type="button" variant="ghost" onClick={() => setStep(2)}>
-              Voltar
-            </Button>
-            <Button
-              type="button"
-              onClick={() => void handleEmit()}
-              disabled={!preview.ready_to_emit}
-              loading={phase === "emitting" || phase === "polling"}
-              data-testid="wizard-confirm-emit"
-            >
-              Confirmar emissao
-            </Button>
-          </div>
-        </Card>
-      )}
-
-      {step === 4 && (
-        <Card data-testid="wizard-emitting">
-          <div className="space-y-3 text-center">
-            {(phase === "emitting" || phase === "polling") && (
-              <>
-                <Spinner className="mx-auto" />
-                <p className="text-sm text-text-secondary">
-                  {phase === "emitting" ? "Enviando para fila..." : "Aguardando autorizacao..."}
-                </p>
-              </>
-            )}
-            {phase === "done" && issue && (
-              <p className="text-success-text">Emissao {issue.status}. Redirecionando...</p>
-            )}
-            {phase === "error" && (
-              <>
-                <p className="text-error-text">{error}</p>
-                <Button type="button" variant="secondary" onClick={() => { reset(); setStep(3); }}>
-                  Tentar novamente
-                </Button>
-              </>
-            )}
-          </div>
-        </Card>
+      {activeTab === "emitir" && (
+        <EmitirTab
+          form={form}
+          amountCents={amountCents}
+          labels={{
+            providerLabel:
+              providerOptions.find((p) => p.value === form.provider_id)?.label ?? "",
+            customerLabel:
+              customerOptions.find((c) => c.value === form.customer_id)?.label ?? "",
+            serviceLabel:
+              serviceOptions.find((s) => s.value === form.service_id)?.label ?? "",
+            municipioLabel: municipioLabel(form.ibge_code),
+          }}
+          preview={preview}
+          phase={phase}
+          error={error}
+          issueStatus={issue?.status}
+          onEditTab={goToTab}
+          onEmit={() => void handleEmit()}
+        />
       )}
     </div>
   );

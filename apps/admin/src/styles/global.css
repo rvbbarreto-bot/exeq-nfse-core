@@ -40,4 +40,8 @@
   .exeq-wizard-step--done {
     @apply text-success;
   }
+
+  .exeq-wizard-step--error {
+    @apply font-semibold text-error;
+  }
 }

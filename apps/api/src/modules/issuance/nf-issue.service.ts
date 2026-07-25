@@ -66,12 +66,30 @@ export async function createNfIssueDraft(
   const [row] = await db<IssueRow[]>`
     INSERT INTO exeq_core.nf_issue (
       tenant_id, idempotency_key, status, provider_id, customer_id, service_id,
-      ibge_code, competence_date, amount_cents, correlation_id
+      ibge_code, competence_date, amount_cents, correlation_id,
+      tomador_location, intermediary, service_details, values_details,
+      municipal_tax_details, federal_tax_details, approx_tax_strategy, simples_nacional_rate
     ) VALUES (
       ${tenantId}::uuid, ${input.idempotency_key}, 'draft',
       ${input.provider_id}::uuid, ${input.customer_id}::uuid, ${input.service_id}::uuid,
       ${input.ibge_code}, ${input.competence_date}::date, ${input.amount_cents},
-      ${correlationId}::uuid
+      ${correlationId}::uuid,
+      ${input.tomador_location ?? null},
+      ${input.intermediary != null ? db.json(asJsonValue(input.intermediary)) : null},
+      ${input.service_details != null ? db.json(asJsonValue(input.service_details)) : null},
+      ${input.values_details != null ? db.json(asJsonValue(input.values_details)) : null},
+      ${
+        input.municipal_tax_details != null
+          ? db.json(asJsonValue(input.municipal_tax_details))
+          : null
+      },
+      ${
+        input.federal_tax_details != null
+          ? db.json(asJsonValue(input.federal_tax_details))
+          : null
+      },
+      ${input.approx_tax_strategy ?? null},
+      ${input.simples_nacional_rate ?? null}
     )
     RETURNING id, status, idempotency_key, provider_id, customer_id, service_id,
               ibge_code, competence_date::text, amount_cents::text,
@@ -195,7 +213,10 @@ export async function getNfIssueDetail(db: Sql, tenantId: string, issueId: strin
   const [issue] = await db`
     SELECT id, status, idempotency_key, provider_id, customer_id, service_id,
            ibge_code, competence_date::text AS competence_date, amount_cents::text AS amount_cents,
-           resolved_rule_id, focus_ref, correlation_id, created_at::text AS created_at
+           resolved_rule_id, focus_ref, correlation_id, created_at::text AS created_at,
+           tomador_location, intermediary, service_details, values_details,
+           municipal_tax_details, federal_tax_details, approx_tax_strategy,
+           simples_nacional_rate::text AS simples_nacional_rate
     FROM exeq_core.nf_issue
     WHERE tenant_id = ${tenantId}::uuid AND id = ${issueId}::uuid
   `;
@@ -214,6 +235,8 @@ export async function getNfIssueDetail(db: Sql, tenantId: string, issueId: strin
   return {
     ...issue,
     amount_cents: Number(issue.amount_cents),
+    simples_nacional_rate:
+      issue.simples_nacional_rate != null ? Number(issue.simples_nacional_rate) : null,
     events,
     artifacts,
   };

@@ -19,7 +19,8 @@ describe("buildWizardTabConfigs", () => {
       0,
     );
     expect(tabs.find((t) => t.id === "servico")?.disabled).toBe(true);
-    expect(tabs.find((t) => t.id === "pessoas")?.errorCount).toBe(1);
+    expect(tabs.find((t) => t.id === "pessoas")?.state).toBe("active");
+    expect(tabs.find((t) => t.id === "pessoas")?.hint).toMatch(/tomador/i);
   });
 
   it("habilita servico quando pessoas completa", () => {
@@ -34,6 +35,7 @@ describe("buildWizardTabConfigs", () => {
       0,
     );
     expect(tabs.find((t) => t.id === "servico")?.disabled).toBe(false);
+    expect(tabs.find((t) => t.id === "pessoas")?.state).toBe("done");
   });
 });
 
@@ -43,27 +45,99 @@ describe("WizardTabs", () => {
   });
 
   const tabs: WizardTabConfig[] = [
-    { id: "pessoas", label: "Pessoas", state: "active", disabled: false },
-    { id: "servico", label: "Serviço", state: "pending", disabled: true },
-    { id: "valores", label: "Valores", state: "pending", disabled: true },
-    { id: "emitir", label: "Emitir NFS-e", state: "pending", disabled: true },
+    {
+      id: "pessoas",
+      label: "Pessoas",
+      hint: "Emitente e tomador",
+      state: "active",
+      disabled: false,
+      stepNumber: 1,
+    },
+    {
+      id: "servico",
+      label: "Serviço",
+      hint: "Local e tributação",
+      state: "pending",
+      disabled: true,
+      stepNumber: 2,
+    },
+    {
+      id: "valores",
+      label: "Valores",
+      hint: "Valor e impostos",
+      state: "pending",
+      disabled: true,
+      stepNumber: 3,
+    },
+    {
+      id: "emitir",
+      label: "Emitir",
+      hint: "Revisar e enviar",
+      state: "pending",
+      disabled: true,
+      stepNumber: 4,
+    },
   ];
 
-  it("renderiza 4 abas com data-testid", () => {
+  it("renderiza stepper com 4 etapas e progresso", () => {
     render(<WizardTabs tabs={tabs} activeId="pessoas" onTabChange={() => {}} />);
+    expect(screen.getByTestId("wizard-stepper")).toBeTruthy();
     expect(screen.getByTestId("wizard-tab-pessoas")).toBeTruthy();
     expect(screen.getByTestId("wizard-tab-servico")).toBeTruthy();
     expect(screen.getByTestId("wizard-tab-valores")).toBeTruthy();
     expect(screen.getByTestId("wizard-tab-emitir")).toBeTruthy();
+    expect(screen.getByTestId("wizard-stepper-progress")).toBeTruthy();
+  });
+
+  it("sinaliza etapa concluida com status legivel", () => {
+    const doneTabs: WizardTabConfig[] = [
+      {
+        id: "pessoas",
+        label: "Pessoas",
+        hint: "Emitente e tomador",
+        state: "done",
+        disabled: false,
+        stepNumber: 1,
+      },
+      {
+        id: "servico",
+        label: "Serviço",
+        hint: "Local e tributação",
+        state: "active",
+        disabled: false,
+        stepNumber: 2,
+      },
+      tabs[2]!,
+      tabs[3]!,
+    ];
+    render(<WizardTabs tabs={doneTabs} activeId="servico" onTabChange={() => {}} />);
+    expect(screen.getByTestId("wizard-tab-status-pessoas").textContent).toMatch(/conclu/i);
+    expect(screen.getByTestId("wizard-tab-status-servico").textContent).toMatch(/andamento/i);
+    expect(screen.getByTestId("wizard-tab-pessoas").getAttribute("data-state")).toBe("done");
+    expect(screen.getByText("Pessoas")).toBeTruthy();
   });
 
   it("chama onTabChange ao clicar aba habilitada", () => {
     const onTabChange = vi.fn();
     const enabledTabs: WizardTabConfig[] = [
-      { id: "pessoas", label: "Pessoas", state: "done", disabled: false },
-      { id: "servico", label: "Serviço", state: "active", disabled: false },
-      { id: "valores", label: "Valores", state: "pending", disabled: true },
-      { id: "emitir", label: "Emitir NFS-e", state: "pending", disabled: true },
+      {
+        id: "pessoas",
+        label: "Pessoas",
+        hint: "Emitente e tomador",
+        state: "done",
+        disabled: false,
+        stepNumber: 1,
+      },
+      {
+        id: "servico",
+        label: "Serviço",
+        hint: "Local e tributação",
+        state: "active",
+        disabled: false,
+        stepNumber: 2,
+      },
+      tabs[2]!,
+      tabs[3]!,
     ];
     render(<WizardTabs tabs={enabledTabs} activeId="servico" onTabChange={onTabChange} />);
     fireEvent.click(screen.getByTestId("wizard-tab-pessoas"));

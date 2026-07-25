@@ -32,7 +32,7 @@ export function tomadorCepWarning(zip: string, ibgeCode: string): string | null 
   if (digits.length !== 8 || ibgeCode.length !== 7) return null;
   if (isDeprecatedTomadorCepForIbge(digits, ibgeCode)) {
     const corrected = coerceTomadorZipForIbge(digits, ibgeCode);
-    return `CEP ${formatCep(digits)} e incoerente com IBGE ${ibgeCode}. Sera corrigido para ${formatCep(corrected)} na emissao.`;
+    return `CEP ${formatCep(digits)} é incoerente com o IBGE ${ibgeCode}. Será corrigido para ${formatCep(corrected)} na emissão.`;
   }
   return null;
 }
@@ -60,7 +60,7 @@ export function validateTomadorFields(
   if (!addressParsed.success) {
     return {
       ok: false,
-      message: addressParsed.error.issues[0]?.message ?? "Endereco do tomador invalido.",
+      message: addressParsed.error.issues[0]?.message ?? "Endereço do tomador inválido.",
     };
   }
 
@@ -68,7 +68,7 @@ export function validateTomadorFields(
   if (!tomadorParsed.success) {
     return {
       ok: false,
-      message: tomadorParsed.error.issues[0]?.message ?? "Tomador invalido.",
+      message: tomadorParsed.error.issues[0]?.message ?? "Tomador inválido.",
     };
   }
 

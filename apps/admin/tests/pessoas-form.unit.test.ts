@@ -86,7 +86,7 @@ describe("validatePessoasFields — tomador", () => {
     };
     const result = validatePessoasFields(person, defaultTomadorFields(), IBGE_ATIBAIA);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.message).toMatch(/pais/i);
+    if (!result.ok) expect(result.message).toMatch(/pa[ií]s/i);
   });
 
   it("tomador exterior com pais monta address com country", () => {
@@ -214,7 +214,7 @@ describe("validateIntermediarioFields", () => {
       intermediario_name: "Foreign Broker",
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.message).toMatch(/pais/i);
+    if (!result.ok) expect(result.message).toMatch(/pa[ií]s/i);
   });
 
   it("exterior com pais monta address", () => {

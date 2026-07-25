@@ -22,6 +22,7 @@ import { chargeRoutes } from "./modules/billing/charge.routes.js";
 import { webhookRoutes } from "./modules/billing/webhook.routes.js";
 import { webhookInboxRoutes } from "./modules/billing/webhook-inbox.routes.js";
 import { channelRoutes } from "./modules/channel/channel.routes.js";
+import { nationalCatalogRoutes } from "./modules/catalog-nacional/national-catalog.routes.js";
 import { opsRoutes } from "./modules/ops/ops.routes.js";
 import { getDb } from "./db/client.js";
 import { createMunicipalRulesService } from "./modules/fiscal/municipal-rules/municipal-rules.service.js";
@@ -103,6 +104,7 @@ export async function buildApp() {
   await app.register(webhookInboxRoutes);
   await app.register(opsRoutes);
   await app.register(channelRoutes);
+  await app.register(nationalCatalogRoutes);
   if (env.FISCAL_DAS_ENABLED) {
     await app.register(dasRoutes);
   }

@@ -10,7 +10,7 @@ type Props = {
 export function PublishChecklistPanel({ checklist, editable, onToggle }: Props) {
   return (
     <section className="card" data-testid="catalog-publish-checklist">
-      <h2>Checklist de publicacao</h2>
+      <h2>Checklist de publicação</h2>
       <ul className="checklist">
         {(Object.keys(GATE_LABELS) as (keyof PublishChecklist)[]).map((key) => (
           <li key={key}>

@@ -8,8 +8,8 @@ export function NFSeNewPage() {
     <AppShell>
       <PortalPage>
         <PortalPageHeader
-          title="Nova emissao NFS-e"
-          description="Wizard guiado com preview fiscal antes do envio a Focus."
+          title="Nova emissão NFS-e"
+          description="Wizard guiado com prévia fiscal antes do envio à Focus."
         />
         <NFSeWizard />
       </PortalPage>

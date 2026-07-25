@@ -31,6 +31,7 @@
     "test:coverage": "vitest run --coverage --exclude tests/**",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
+    "seed:national-catalog": "tsx scripts/seed-national-catalog.ts",
     "worker": "tsx src/worker.ts",
     "smoke:prod": "node ../../scripts/smoke-prod.mjs"
   },

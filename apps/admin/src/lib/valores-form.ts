@@ -129,7 +129,7 @@ export function validateValoresFields(
   if (amountCents <= 0) {
     return {
       ok: false,
-      message: "Informe o valor do servico (maior que zero).",
+      message: "Informe o valor do serviço (maior que zero).",
       field: "amount_display",
     };
   }
@@ -141,7 +141,7 @@ export function validateValoresFields(
   if (intermediary > amountCents) {
     return {
       ok: false,
-      message: "Valor do intermediario nao pode ser maior que o valor do servico.",
+      message: "Valor do intermediário não pode ser maior que o valor do serviço.",
       field: "intermediary_amount_display",
     };
   }
@@ -149,7 +149,7 @@ export function validateValoresFields(
   if (unconditioned + conditioned > amountCents) {
     return {
       ok: false,
-      message: "Soma dos descontos nao pode exceder o valor do servico.",
+      message: "Soma dos descontos não pode exceder o valor do serviço.",
       field: "unconditioned_discount_display",
     };
   }
@@ -157,7 +157,7 @@ export function validateValoresFields(
   if (!fields.issqn_operation) {
     return {
       ok: false,
-      message: "Selecione a tributacao do ISSQN.",
+      message: "Selecione a tributação do ISSQN.",
       field: "issqn_operation",
     };
   }
@@ -165,7 +165,7 @@ export function validateValoresFields(
   if (!fields.special_tax_regime.trim()) {
     return {
       ok: false,
-      message: "Selecione o regime especial de tributacao.",
+      message: "Selecione o regime especial de tributação.",
       field: "special_tax_regime",
     };
   }
@@ -173,21 +173,21 @@ export function validateValoresFields(
   if (fields.exigibility_suspended === null) {
     return {
       ok: false,
-      message: "Informe se a exigibilidade do ISSQN esta suspensa.",
+      message: "Informe se a exigibilidade do ISSQN está suspensa.",
       field: "exigibility_suspended",
     };
   }
   if (fields.issqn_withheld === null) {
     return {
       ok: false,
-      message: "Informe se ha retencao do ISSQN pelo tomador/intermediario.",
+      message: "Informe se há retenção do ISSQN pelo tomador/intermediário.",
       field: "issqn_withheld",
     };
   }
   if (fields.municipal_benefit === null) {
     return {
       ok: false,
-      message: "Informe se ha beneficio municipal.",
+      message: "Informe se há benefício municipal.",
       field: "municipal_benefit",
     };
   }
@@ -195,14 +195,14 @@ export function validateValoresFields(
   if (!fields.pis_cofins_situation.trim()) {
     return {
       ok: false,
-      message: "Selecione a situacao tributaria PIS/COFINS.",
+      message: "Selecione a situação tributária PIS/COFINS.",
       field: "pis_cofins_situation",
     };
   }
   if (!fields.pis_cofins_csll_withholding_type.trim()) {
     return {
       ok: false,
-      message: "Selecione o tipo de retencao PIS/COFINS/CSLL.",
+      message: "Selecione o tipo de retenção PIS/COFINS/CSLL.",
       field: "pis_cofins_csll_withholding_type",
     };
   }
@@ -219,7 +219,7 @@ export function validateValoresFields(
   if (!strategyParsed.success) {
     return {
       ok: false,
-      message: "Estrategia de tributos aproximados invalida.",
+      message: "Estratégia de tributos aproximados inválida.",
       field: "approx_tax_strategy",
     };
   }
@@ -230,14 +230,14 @@ export function validateValoresFields(
     if (rate === null) {
       return {
         ok: false,
-        message: "Informe a aliquota do Simples Nacional (%).",
+        message: "Informe a alíquota do Simples Nacional (%).",
         field: "simples_nacional_rate_display",
       };
     }
     if (rate < 0 || rate > 100) {
       return {
         ok: false,
-        message: "Aliquota do Simples Nacional deve estar entre 0 e 100%.",
+        message: "Alíquota do Simples Nacional deve estar entre 0 e 100%.",
         field: "simples_nacional_rate_display",
       };
     }
@@ -263,7 +263,7 @@ export function validateValoresFields(
   if (!municipalParsed.success) {
     return {
       ok: false,
-      message: municipalParsed.error.issues[0]?.message ?? "Tributacao municipal invalida.",
+      message: municipalParsed.error.issues[0]?.message ?? "Tributação municipal inválida.",
       field: "issqn_operation",
     };
   }
@@ -280,7 +280,7 @@ export function validateValoresFields(
   if (!federalParsed.success) {
     return {
       ok: false,
-      message: federalParsed.error.issues[0]?.message ?? "Tributacao federal invalida.",
+      message: federalParsed.error.issues[0]?.message ?? "Tributação federal inválida.",
     };
   }
 
@@ -294,7 +294,7 @@ export function validateValoresFields(
   if (!valuesParsed.success) {
     return {
       ok: false,
-      message: valuesParsed.error.issues[0]?.message ?? "Valores/descontos invalidos.",
+      message: valuesParsed.error.issues[0]?.message ?? "Valores/descontos inválidos.",
     };
   }
 

@@ -1,7 +1,7 @@
 export type AdminNavLink = {
   to: string;
   label: string;
-  /** Visivel apenas para tenant_admin quando true */
+  /** Visível apenas para tenant_admin quando true */
   adminOnly?: boolean;
 };
 
@@ -14,16 +14,16 @@ export type AdminNavGroup = {
 export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   {
     id: "overview",
-    label: "Visao geral",
+    label: "Visão geral",
     items: [{ to: "/", label: "Dashboard" }],
   },
   {
     id: "nfse",
-    label: "NFS-e e Cobranca",
+    label: "NFS-e e Cobrança",
     items: [
-      { to: "/issues", label: "Emissoes" },
-      { to: "/issues/new", label: "Nova emissao" },
-      { to: "/charges", label: "Cobrancas" },
+      { to: "/issues", label: "Emissões" },
+      { to: "/issues/new", label: "Nova emissão" },
+      { to: "/charges", label: "Cobranças" },
       { to: "/channel", label: "Canal WhatsApp" },
     ],
   },
@@ -31,7 +31,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     id: "fiscal",
     label: "Fiscal",
     items: [
-      { to: "/catalogs", label: "Catalogos" },
+      { to: "/catalogs", label: "Catálogos" },
       { to: "/master-data", label: "Cadastros" },
       { to: "/das/guias", label: "Guias DAS/DARF" },
       { to: "/fiscal/backfill-snapshots", label: "Backfill snapshots", adminOnly: true },
@@ -39,7 +39,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
   },
   {
     id: "ops",
-    label: "Operacao",
+    label: "Operação",
     items: [{ to: "/webhooks", label: "Webhooks" }],
   },
 ];
@@ -49,8 +49,8 @@ export const ACCOUNTANT_NAV_GROUPS: AdminNavGroup[] = [
     id: "accountant",
     label: "Portal contador",
     items: [
-      { to: "/accountant", label: "Inicio" },
-      { to: "/issues", label: "Emissoes" },
+      { to: "/accountant", label: "Início" },
+      { to: "/issues", label: "Emissões" },
     ],
   },
 ];

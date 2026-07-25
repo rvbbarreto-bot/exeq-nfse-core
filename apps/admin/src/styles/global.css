@@ -30,18 +30,23 @@
   }
 
   .exeq-wizard-step {
-    @apply flex items-center gap-2 text-sm text-text-secondary;
+    @apply text-text-primary;
   }
 
   .exeq-wizard-step--active {
-    @apply font-semibold text-primary;
+    @apply ring-1 ring-primary/30;
   }
 
   .exeq-wizard-step--done {
-    @apply text-success;
+    @apply ring-1 ring-success/20;
   }
 
   .exeq-wizard-step--error {
-    @apply font-semibold text-error;
+    @apply ring-1 ring-error/30;
+  }
+
+  .exeq-wizard-step__label {
+    /* Mantém contraste alto mesmo após conclusão — evita “nome ilegível”. */
+    color: inherit;
   }
 }

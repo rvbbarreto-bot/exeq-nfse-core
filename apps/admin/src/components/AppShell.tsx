@@ -156,7 +156,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link to="/" className="sidebar__logo">
             EXEQ
           </Link>
-          <div className="sidebar__tag">NFS-e &amp; Cobranca</div>
+          <div className="sidebar__tag">NFS-e &amp; Cobrança</div>
         </div>
         <SidebarNavGroups
           groups={groups}
@@ -185,9 +185,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
           <div className="shell-header__brand">
             <p className="shell-header__title">Portal EXEQ</p>
-            <span className="shell-header__meta">multi-tenant · emissao NFS-e · cobranca</span>
+            <span className="shell-header__meta">multi-tenant · emissão NFS-e · cobrança</span>
           </div>
-          <button type="button" className="shell-header__logout" onClick={logout} aria-label="Sair da sessao">
+          <button type="button" className="shell-header__logout" onClick={logout} aria-label="Sair da sessão">
             Sair
           </button>
         </header>

@@ -21,8 +21,9 @@ export function TomadorAddressStep({
   return (
     <div className="space-y-4" data-testid="wizard-tomador-step">
       <p className="text-sm text-text-secondary">
-        Endereco do tomador na emissao (municipio prestacao: <strong>{municipioLabel}</strong> · IBGE{" "}
-        {ibgeCode}). O CEP sera validado contra o IBGE para evitar rejeicao E0240 na Focus.
+        Endereço do tomador na emissão (município da prestação:{" "}
+        <strong>{municipioLabel}</strong> · IBGE {ibgeCode}). O CEP será validado contra o
+        IBGE para evitar rejeição E0240 na Focus.
       </p>
 
       <label className="flex items-center gap-2 text-sm">
@@ -32,7 +33,7 @@ export function TomadorAddressStep({
           onChange={(e) => onChange({ override_tomador: e.target.checked })}
           data-testid="wizard-tomador-override"
         />
-        Informar endereco do tomador nesta emissao
+        Informar endereço do tomador nesta emissão
       </label>
 
       {fields.override_tomador && (
@@ -44,7 +45,7 @@ export function TomadorAddressStep({
             data-testid="wizard-tomador-street"
           />
           <Input
-            label="Numero"
+            label="Número"
             value={fields.tomador_number}
             onChange={(e) => onChange({ tomador_number: e.target.value })}
             data-testid="wizard-tomador-number"
@@ -86,7 +87,8 @@ export function TomadorAddressStep({
 
       {!fields.override_tomador && (
         <p className="text-sm text-text-secondary">
-          O endereco cadastrado do tomador sera usado. Marque a opcao acima para sobrescrever na emissao.
+          O endereço cadastrado do tomador será usado. Marque a opção acima para sobrescrever
+          na emissão.
         </p>
       )}
     </div>

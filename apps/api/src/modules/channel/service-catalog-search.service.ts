@@ -1,4 +1,5 @@
 import type { Sql } from "../../db/client.js";
+import { normalizeText } from "../../lib/text-normalize.js";
 
 export type ServiceCatalogMatch = {
   id: string;
@@ -48,12 +49,9 @@ const TOKEN_SYNONYMS: Record<string, readonly string[]> = {
   consultoria: ["consultoria", "consultorias"],
 };
 
+/** @deprecated Prefer normalizeText from lib/text-normalize — mantido para canal. */
 export function normalizeServiceHint(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
+  return normalizeText(value);
 }
 
 /** Palavras significativas do hint (sem stopwords). */

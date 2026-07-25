@@ -1,5 +1,6 @@
 import { cn } from "../../../lib/cn.js";
 import {
+  WIZARD_TAB_HINTS,
   WIZARD_TAB_IDS,
   WIZARD_TAB_LABELS,
   type WizardTabId,
@@ -9,9 +10,10 @@ import {
 export type WizardTabConfig = {
   id: WizardTabId;
   label: string;
+  hint: string;
   state: WizardTabVisualState;
   disabled: boolean;
-  errorCount?: number;
+  stepNumber: number;
 };
 
 export type WizardTabsProps = {
@@ -20,16 +22,16 @@ export type WizardTabsProps = {
   onTabChange: (id: WizardTabId) => void;
 };
 
-function stateClass(state: WizardTabVisualState): string {
+function statusLabel(state: WizardTabVisualState): string {
   switch (state) {
     case "active":
-      return "exeq-wizard-step--active";
+      return "Em andamento";
     case "done":
-      return "exeq-wizard-step--done";
+      return "Concluída";
     case "error":
-      return "exeq-wizard-step--error";
+      return "Atenção";
     default:
-      return "";
+      return "Pendente";
   }
 }
 
@@ -42,8 +44,7 @@ export function buildWizardTabConfigs(
   },
   amountCents: number,
 ): WizardTabConfig[] {
-  return WIZARD_TAB_IDS.map((id) => {
-    const idx = WIZARD_TAB_IDS.indexOf(id);
+  return WIZARD_TAB_IDS.map((id, idx) => {
     let disabled = false;
     if (idx >= 1 && !formComplete.pessoas) disabled = true;
     if (idx >= 2 && !formComplete.servico) disabled = true;
@@ -51,62 +52,157 @@ export function buildWizardTabConfigs(
       disabled = true;
     }
 
-    let errorCount = 0;
-    if (id === "pessoas" && !formComplete.pessoas) errorCount = 1;
-    if (id === "servico" && formComplete.pessoas && !formComplete.servico) errorCount = 1;
-    if (id === "valores" && formComplete.servico && amountCents <= 0) errorCount = 1;
-
     return {
       id,
       label: WIZARD_TAB_LABELS[id],
+      hint: WIZARD_TAB_HINTS[id],
       state: visualStates[id],
       disabled,
-      errorCount: errorCount > 0 ? errorCount : undefined,
+      stepNumber: idx + 1,
     };
   });
 }
 
 export function WizardTabs({ tabs, activeId, onTabChange }: WizardTabsProps) {
+  const completedCount = tabs.filter((t) => t.state === "done").length;
+  const progressPct = Math.round((completedCount / Math.max(tabs.length - 1, 1)) * 100);
+
   return (
-    <nav aria-label="Etapas da emissao NFS-e">
-      <ol className="flex flex-wrap gap-2 border-b border-border pb-4 sm:gap-4" role="tablist">
-        {tabs.map((tab, idx) => (
-          <li key={tab.id} role="presentation">
-            <button
-              type="button"
-              role="tab"
-              id={`wizard-tab-trigger-${tab.id}`}
-              aria-selected={tab.id === activeId}
-              aria-controls={`wizard-panel-${tab.id}`}
-              disabled={tab.disabled}
-              data-testid={`wizard-tab-${tab.id}`}
-              className={cn(
-                "exeq-wizard-step rounded-exeq px-2 py-1 transition-colors",
-                "hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50",
-                stateClass(tab.state),
-              )}
-              onClick={() => {
-                if (!tab.disabled) onTabChange(tab.id);
-              }}
-            >
-              <span className="font-mono text-xs">{idx + 1}.</span>
-              <span>{tab.label}</span>
-              {tab.errorCount != null && tab.errorCount > 0 && (
+    <nav aria-label="Etapas da emissão NFS-e" className="space-y-3" data-testid="wizard-stepper">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm text-text-secondary">
+          Etapa{" "}
+          <span className="font-semibold text-text-primary">
+            {(tabs.findIndex((t) => t.id === activeId) + 1) || 1}
+          </span>{" "}
+          de {tabs.length}
+        </p>
+        <p className="text-xs text-text-secondary" data-testid="wizard-stepper-progress-label">
+          {completedCount === 0
+            ? "Nenhuma etapa concluída"
+            : completedCount === 1
+              ? "1 etapa concluída"
+              : `${completedCount} etapas concluídas`}
+        </p>
+      </div>
+
+      <div
+        className="h-1.5 overflow-hidden rounded-full bg-surface-secondary"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={progressPct}
+        aria-label="Progresso do preenchimento"
+        data-testid="wizard-stepper-progress"
+      >
+        <div
+          className="h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
+          style={{ width: `${progressPct}%` }}
+        />
+      </div>
+
+      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3" role="tablist">
+        {tabs.map((tab) => {
+          const isActive = tab.id === activeId;
+          const isDone = tab.state === "done";
+          const isError = tab.state === "error";
+
+          return (
+            <li key={tab.id} role="presentation" className="min-w-0">
+              <button
+                type="button"
+                role="tab"
+                id={`wizard-tab-trigger-${tab.id}`}
+                aria-selected={isActive}
+                aria-controls={`wizard-panel-${tab.id}`}
+                aria-current={isActive ? "step" : undefined}
+                disabled={tab.disabled}
+                data-testid={`wizard-tab-${tab.id}`}
+                data-state={tab.state}
+                className={cn(
+                  "exeq-wizard-step group relative flex w-full min-w-0 flex-col items-start gap-1 rounded-exeq border px-3 py-2.5 text-left transition-all",
+                  "focus-visible:outline-none focus-visible:shadow-focus",
+                  "disabled:cursor-not-allowed disabled:opacity-55",
+                  isActive && "exeq-wizard-step--active border-primary bg-primary/5 shadow-sm",
+                  isDone && !isActive && "exeq-wizard-step--done border-success/40 bg-success-surface",
+                  isError && "exeq-wizard-step--error border-error bg-error-surface",
+                  !isActive &&
+                    !isDone &&
+                    !isError &&
+                    "border-border bg-surface hover:border-primary/40 hover:bg-surface-hover",
+                )}
+                onClick={() => {
+                  if (!tab.disabled) onTabChange(tab.id);
+                }}
+              >
+                <span className="flex w-full items-center gap-2">
+                  <span
+                    className={cn(
+                      "exeq-wizard-step__badge inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                      isActive && "bg-primary text-white",
+                      isDone && !isActive && "bg-success text-white",
+                      isError && "bg-error text-white",
+                      !isActive &&
+                        !isDone &&
+                        !isError &&
+                        "bg-surface-secondary text-text-secondary",
+                    )}
+                    aria-hidden
+                  >
+                    {isDone && !isActive ? (
+                      <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" aria-hidden>
+                        <path
+                          d="M3.5 8.5 6.5 11.5 12.5 4.5"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    ) : (
+                      tab.stepNumber
+                    )}
+                  </span>
+
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={cn(
+                        "exeq-wizard-step__label block truncate text-sm font-semibold leading-tight",
+                        isActive && "text-primary",
+                        isDone && !isActive && "text-text-primary",
+                        isError && "text-error",
+                        !isActive && !isDone && !isError && "text-text-primary",
+                      )}
+                    >
+                      {tab.label}
+                    </span>
+                    <span
+                      className={cn(
+                        "exeq-wizard-step__hint mt-0.5 block truncate text-xs leading-tight",
+                        isActive ? "text-primary/80" : "text-text-secondary",
+                      )}
+                    >
+                      {tab.hint}
+                    </span>
+                  </span>
+                </span>
+
                 <span
-                  className="ml-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-error px-1 text-xs text-white"
-                  aria-label={`${tab.errorCount} pendencia(s)`}
+                  className={cn(
+                    "exeq-wizard-step__status pl-9 text-[11px] font-medium uppercase tracking-wide",
+                    isActive && "text-primary",
+                    isDone && !isActive && "text-success",
+                    isError && "text-error",
+                    !isActive && !isDone && !isError && "text-text-secondary",
+                  )}
+                  data-testid={`wizard-tab-status-${tab.id}`}
                 >
-                  {tab.errorCount}
+                  {statusLabel(tab.state)}
                 </span>
-              )}
-              {tab.state === "done" && tab.errorCount == null && (
-                <span className="text-success" aria-hidden>
-                  ✓
-                </span>
-              )}
-            </button>
-          </li>
-        ))}
+              </button>
+            </li>
+          );
+        })}
       </ol>
     </nav>
   );

@@ -14,7 +14,14 @@ export type ServicoFormFields = {
   incidence_ibge_code: string;
   /** Imunidade / exportação / não incidência. */
   service_tax_exception: boolean | null;
+  /** Código de Tributação Nacional (catálogo global Anexo B). */
+  codigo_tributacao_nacional: string;
+  /** Descrição/grupo/subgrupo do item CTN selecionado (só UI / rascunho). */
+  codigo_tributacao_nacional_descricao: string;
+  codigo_tributacao_nacional_grupo: string;
+  codigo_tributacao_nacional_subgrupo: string;
   nbs_code: string;
+  nbs_descricao: string;
   technical_responsibility_doc: string;
   reference_doc: string;
   additional_info: string;
@@ -26,7 +33,12 @@ export const defaultServicoFormFields = (): ServicoFormFields => ({
   incidence_ibge_override: false,
   incidence_ibge_code: "",
   service_tax_exception: false,
+  codigo_tributacao_nacional: "",
+  codigo_tributacao_nacional_descricao: "",
+  codigo_tributacao_nacional_grupo: "",
+  codigo_tributacao_nacional_subgrupo: "",
   nbs_code: "",
+  nbs_descricao: "",
   technical_responsibility_doc: "",
   reference_doc: "",
   additional_info: "",
@@ -58,10 +70,10 @@ function trimOrEmpty(value: string): string {
 export function validateIbgeCode(ibge: string): { ok: true; value: string } | { ok: false; message: string } {
   const digits = formatIbgeCode(ibge);
   if (!digits) {
-    return { ok: false, message: "Informe o municipio da prestacao (IBGE)." };
+    return { ok: false, message: "Informe o município da prestação (IBGE)." };
   }
   if (!IBGE_RE.test(digits)) {
-    return { ok: false, message: "Codigo IBGE deve ter exatamente 7 digitos numericos." };
+    return { ok: false, message: "Código IBGE deve ter exatamente 7 dígitos numéricos." };
   }
   return { ok: true, value: digits };
 }
@@ -75,10 +87,10 @@ export function validateCompetenceDate(
 ): { ok: true; value: string } | { ok: false; message: string } {
   const raw = trimOrEmpty(value);
   if (!raw) {
-    return { ok: false, message: "Informe a data de competencia." };
+    return { ok: false, message: "Informe a data de competência." };
   }
   if (!COMPETENCE_RE.test(raw)) {
-    return { ok: false, message: "Competencia deve estar no formato AAAA-MM-DD." };
+    return { ok: false, message: "Competência deve estar no formato AAAA-MM-DD." };
   }
   const [y, m, d] = raw.split("-").map(Number) as [number, number, number];
   const date = new Date(Date.UTC(y, m - 1, d));
@@ -87,12 +99,12 @@ export function validateCompetenceDate(
     date.getUTCMonth() !== m - 1 ||
     date.getUTCDate() !== d
   ) {
-    return { ok: false, message: "Data de competencia invalida (dia/mes inexistente)." };
+    return { ok: false, message: "Data de competência inválida (dia/mês inexistente)." };
   }
   if (y < 2020 || y > 2035) {
     return {
       ok: false,
-      message: "Ano da competencia fora da faixa operacional (2020–2035).",
+      message: "Ano da competência fora da faixa operacional (2020–2035).",
     };
   }
   return { ok: true, value: raw };
@@ -106,15 +118,15 @@ export function validateServiceDescription(
 ): { ok: true; value: string } | { ok: false; message: string } {
   const text = trimOrEmpty(value);
   if (!text) {
-    return { ok: false, message: "Informe a descricao do servico." };
+    return { ok: false, message: "Informe a descrição do serviço." };
   }
   if (text.length < 2) {
-    return { ok: false, message: "Descricao do servico deve ter ao menos 2 caracteres." };
+    return { ok: false, message: "Descrição do serviço deve ter ao menos 2 caracteres." };
   }
   if (text.length > 2000) {
     return {
       ok: false,
-      message: `Descricao do servico excede 2000 caracteres (${text.length}).`,
+      message: `Descrição do serviço excede 2000 caracteres (${text.length}).`,
     };
   }
   return { ok: true, value: text };
@@ -133,7 +145,7 @@ export function validateServicoFields(
     return {
       ok: false,
       message:
-        "Prestacao no exterior ainda nao e suportada no piloto. Selecione Brasil.",
+        "Prestação no exterior ainda não é suportada no piloto. Selecione Brasil.",
       field: "prestacao_country",
     };
   }
@@ -154,7 +166,7 @@ export function validateServicoFields(
   if (details.service_tax_exception === null) {
     return {
       ok: false,
-      message: "Informe se ha imunidade, exportacao ou nao incidencia.",
+      message: "Informe se há imunidade, exportação ou não incidência.",
       field: "service_tax_exception",
     };
   }
@@ -165,7 +177,7 @@ export function validateServicoFields(
     if (!incidence.ok) {
       return {
         ok: false,
-        message: `Municipio de incidencia: ${incidence.message}`,
+        message: `Município de incidência: ${incidence.message}`,
         field: "incidence_ibge_code",
       };
     }
@@ -176,8 +188,24 @@ export function validateServicoFields(
   if (nbs && !/^[0-9A-Za-z.\-/]{1,20}$/.test(nbs)) {
     return {
       ok: false,
-      message: "Item NBS invalido (use ate 20 caracteres alfanumericos).",
+      message: "Item NBS inválido (use até 20 caracteres alfanuméricos).",
       field: "nbs_code",
+    };
+  }
+
+  const ctn = trimOrEmpty(details.codigo_tributacao_nacional);
+  if (!ctn) {
+    return {
+      ok: false,
+      message: "Selecione o Código de Tributação Nacional.",
+      field: "codigo_tributacao_nacional",
+    };
+  }
+  if (!/^\d{2}\.\d{2}\.\d{2}$/.test(ctn)) {
+    return {
+      ok: false,
+      message: "Código de tributação nacional inválido (ex.: 01.07.01).",
+      field: "codigo_tributacao_nacional",
     };
   }
 
@@ -185,7 +213,7 @@ export function validateServicoFields(
   if (techDoc.length > 120) {
     return {
       ok: false,
-      message: "Documento de responsabilidade tecnica excede 120 caracteres.",
+      message: "Documento de responsabilidade técnica excede 120 caracteres.",
       field: "technical_responsibility_doc",
     };
   }
@@ -194,7 +222,7 @@ export function validateServicoFields(
   if (refDoc.length > 2000) {
     return {
       ok: false,
-      message: "Documento de referencia excede 2000 caracteres.",
+      message: "Documento de referência excede 2000 caracteres.",
       field: "reference_doc",
     };
   }
@@ -203,7 +231,7 @@ export function validateServicoFields(
   if (additional.length > 2000) {
     return {
       ok: false,
-      message: "Informacoes complementares excedem 2000 caracteres.",
+      message: "Informações complementares excedem 2000 caracteres.",
       field: "additional_info",
     };
   }
@@ -212,7 +240,7 @@ export function validateServicoFields(
   if (po.length > 120) {
     return {
       ok: false,
-      message: "Numero do pedido/OC/OS excede 120 caracteres.",
+      message: "Número do pedido/OC/OS excede 120 caracteres.",
       field: "purchase_order_number",
     };
   }
@@ -221,6 +249,7 @@ export function validateServicoFields(
     service_tax_exception: details.service_tax_exception,
     incidence_ibge_code: incidenceIbge,
     nbs_code: nbs || undefined,
+    codigo_tributacao_nacional: ctn || undefined,
     technical_responsibility_doc: techDoc || undefined,
     reference_doc: refDoc || undefined,
     additional_info: additional || undefined,
@@ -231,7 +260,7 @@ export function validateServicoFields(
   if (!parsed.success) {
     return {
       ok: false,
-      message: parsed.error.issues[0]?.message ?? "Detalhes do servico invalidos.",
+      message: parsed.error.issues[0]?.message ?? "Detalhes do serviço inválidos.",
       field: parsed.error.issues[0]?.path[0]?.toString(),
     };
   }
@@ -240,6 +269,7 @@ export function validateServicoFields(
     parsed.data.service_tax_exception === true ||
     parsed.data.incidence_ibge_code ||
     parsed.data.nbs_code ||
+    parsed.data.codigo_tributacao_nacional ||
     parsed.data.technical_responsibility_doc ||
     parsed.data.reference_doc ||
     parsed.data.additional_info ||
